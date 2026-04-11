@@ -30,6 +30,7 @@ import { capitalCase, safeCapitalCaseName } from "./stringCase";
 import CommunicationMatrixRegisterTable from "../OrganizationChart/CommunicationMatrixRegisterTable";
 import EscalationMatrix from "../OrganizationChart/EscalationMatrix";
 import MomFolderView from "../ConstructionPrograms/MomFolderView";
+import BoxFileRegister from "../BoxFile/BoxFileRegister";
 
 const RESOURCES_ROOT_NAME = "Resources";
 const RESOURCES_DEFAULT_SUBFOLDERS = ["Minimum Manpower", "QC Assets"];
@@ -191,6 +192,21 @@ function isLikelyMomFolderName(name) {
   const compact = n.replace(/[()\s]/g, "");
   if (compact === "momminutesofmeeting") return true;
   return n.includes("mom") && n.includes("minute");
+}
+
+/**
+ * Registers & Box Files: `folder_kind === box_file_register`, or name match ("Registers Box Files",
+ * "Registers & Box Files", …). Name match also covers folders wrongly saved as `minimum_manpower`.
+ */
+function isRegistersBoxFilesFolderNode(folder) {
+  if (!folder) return false;
+  const kind = String(folder.folderKind || "").trim().toLowerCase();
+  if (kind === "box_file_register") return true;
+  const n = normalizeDmsFolderTitle(folder.name);
+  const hasRegister = n.includes("register");
+  const hasBox = n.includes("box");
+  const hasFileWord = n.includes("file");
+  return hasRegister && hasBox && hasFileWord;
 }
 
 function DocumentManager() {
@@ -484,6 +500,11 @@ function DocumentManager() {
     return false;
   }, [currentFolder, folderMap]);
 
+  const isRegistersBoxFilesFolder = useMemo(
+    () => isRegistersBoxFilesFolderNode(currentFolder),
+    [currentFolder]
+  );
+
   useEffect(() => {
     if (
       !isMinimumManpowerFolder &&
@@ -723,7 +744,13 @@ function DocumentManager() {
       if (n === "minimum manpower" || n === "qc assets" || n === "qc asset") return;
       return;
     }
-    if (isCommunicationMatrixFolder || isEscalationMatrixFolder || isMomMinutesFolder) return;
+    if (
+      isCommunicationMatrixFolder ||
+      isEscalationMatrixFolder ||
+      isMomMinutesFolder ||
+      isRegistersBoxFilesFolder
+    )
+      return;
     handleCreateDocument();
   };
 
@@ -802,7 +829,8 @@ function DocumentManager() {
           <button
             type="button"
             onClick={handlePrimaryCreateAction}
-            className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg hover:opacity-90"
+            disabled={isRegistersBoxFilesFolder}
+            className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none"
           >
             <Plus size={18} />
             <span>
@@ -1002,6 +1030,8 @@ function DocumentManager() {
 
           {isMomMinutesFolder && <MomFolderView folderId={currentFolder.id} />}
 
+          {isRegistersBoxFilesFolder && <BoxFileRegister folderId={currentFolder.id} />}
+
           {/* Subfolders + files/documents as list view */}
           {(() => {
             // For Resources leaf registers, only show register table (no generic folder list table).
@@ -1010,7 +1040,8 @@ function DocumentManager() {
               isQcAssetsFolder ||
               isCommunicationMatrixFolder ||
               isEscalationMatrixFolder ||
-              isMomMinutesFolder
+              isMomMinutesFolder ||
+              isRegistersBoxFilesFolder
             ) {
               return null;
             }
@@ -1338,6 +1369,7 @@ function DocumentManager() {
               <option value="escalation_matrix">Escalation Matrix</option>
               <option value="minimum_manpower">Minimum Manpower</option>
               <option value="qc_assets">QC Assets</option>
+              <option value="box_file_register">Registers &amp; box files</option>
             </select>
             <label className="mb-4 flex items-center gap-2 text-sm text-gray-700">
               <input

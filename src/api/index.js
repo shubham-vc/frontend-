@@ -2929,6 +2929,27 @@ export const saveDmsQcAssetsRegister = (payload) =>
     headers: { "Content-Type": "application/json" },
   });
 
+/** Registers & box files — GET/PUT `/dms/box-file-register/` (query: folder, project_id). */
+export const getDmsBoxFileRegister = (params = {}) =>
+  axiosInstance.get("/dms/box-file-register/", {
+    params,
+    headers: { "Content-Type": "application/json" },
+  });
+
+export const saveDmsBoxFileRegister = (payload) =>
+  axiosInstance.put("/dms/box-file-register/", payload, {
+    headers: { "Content-Type": "application/json" },
+  });
+
+/** POST multipart `file` to a persisted row UUID. */
+export const uploadDmsBoxFileRowAttachment = (rowId, file) => {
+  const formData = new FormData();
+  formData.append("file", file);
+  return axiosInstance.post(`/dms/box-file-register/rows/${rowId}/attachments/`, formData, {
+    headers: { Accept: "application/json" },
+  });
+};
+
 export const getDmsCommunicationMatrix = (params = {}) =>
   axiosInstance.get("/dms/communication-matrix/", {
     params,
