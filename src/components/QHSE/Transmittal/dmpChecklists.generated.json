@@ -1,0 +1,25 @@
+{
+  "source": "1. Design Mix Submission Index Sheet.xlsx",
+  "rows": [
+    { "slNo": "1", "kind": "row", "document": "Concrete Mix Proposal - Checklist" },
+    { "slNo": "2", "kind": "row", "document": "Concrete Design Mix Calculation Sheet" },
+    { "slNo": "3", "kind": "row", "document": "Laboratory/Plant Trail Mix Record" },
+    { "slNo": "", "kind": "section", "document": "Third Part Test Reports" },
+    {
+      "slNo": "4.1",
+      "kind": "row",
+      "document": "a. Hardened Concrete Test Reports\nCompressive Strength @ 28 days / ACT, if any"
+    },
+    { "slNo": "4.2", "kind": "row", "document": "b. All Raw Materials Test Reports" },
+    { "slNo": "4.2.1", "kind": "row", "document": "Cement" },
+    { "slNo": "4.2.2", "kind": "row", "document": "Coarse & Fine Aggregates" },
+    {
+      "slNo": "4.2.3",
+      "kind": "row",
+      "document": "Mineral Admixtures - Fly ash/GGBS/ Micro Silica"
+    },
+    { "slNo": "4.2.4", "kind": "row", "document": "Chemical Admixtures (Superplasticizer)" },
+    { "slNo": "4.2.5", "kind": "row", "document": "Additional Admixtures" },
+    { "slNo": "4.2.6", "kind": "row", "document": "Water" }
+  ]
+}

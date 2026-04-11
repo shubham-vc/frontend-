@@ -1,0 +1,487 @@
+{
+  "organization_company": {
+    "label": "Organization / Company",
+    "items": [
+      {
+        "slNo": 1,
+        "text": "Company profile - Brief Overview of overall setupDetails of Company Group, Parent Company, Subsidiary company, Year of Establishment, Registered Office & Regional offices / Branches, AddressBusiness information: Partners, stakeholders, or shareholders.Awards, Memberships in Forums, Associations, Accreditations & Certifications.(like QCI, ISO 9001, 14001, 45001, & 17025)",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 2,
+        "text": "List of prestigious clients (Previous & Ongoing)List of projects (Completed & Ongoing)Testimonial / References / Letter of Completion & appreciations from past customers",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 3,
+        "text": "Human Resources\u2013 Employees LaboursOrganization charts with Departments, Communication Matrix and Contact details (Phone Number & of key personnel)(All Documents both Corporate Level & Local Regional Level)",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 4,
+        "text": "Compliance to Statuary requirements to Establish & Operate \u2013 Company Registration (Ministry of Corporate Affairs), Udyam Registration, Environmental clearance, NOC, Licenses and Permits, Municipal Clearance / Approval, Tax Compliance, GST/PF/ESI/PAN #",
+        "remarksHint": "GST Registration #:PF Registration #:ESI Registration #:PAN #:"
+      },
+      {
+        "slNo": 5,
+        "text": "Operational Capability:Management Structure:Project Management:Supply chain Management, Approved Vendors / suppliers / manufactures",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 6,
+        "text": "Technical Criteria:Staff QualificationsEquipment and Technology",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 7,
+        "text": "Financial Criteria/Financial StabilityTurnover in each of the financialPositive net worth of financial year.Liquidity ratio in each of financial year.Financial Statements: Recent balance sheets, income statements, and cash flow statements.Credit Rating: Information from credit rating agencies or banks.Insurance Coverage: Proof of adequate insurance (e.g., liability, workers' compensation).",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 8,
+        "text": "Logistics plan, List of Vehicles, Transport & Delivery facilities & Capacities.",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 9,
+        "text": "Quality Assurance & Control Procedure / Plan, Quality Policy, Quality Objectives and Commitment",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 10,
+        "text": "Health, Safety PlanHS Policy, HS Objectives and Commitment",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 11,
+        "text": "Any other Documents, references / Photographs",
+        "remarksHint": ""
+      }
+    ]
+  },
+  "manufacturer_factory": {
+    "label": "Manufacturer / Factory",
+    "items": [
+      {
+        "slNo": 1,
+        "text": "Company profile - Brief Overview of overall setupDetails of Company Group, Parent Company, Subsidiary company, Year of Establishment, Registered Office & Regional offices / Branches,",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 2,
+        "text": "List of prestigious clients (Previous & Current)List of projects (completed & Current)",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 3,
+        "text": "Human Resources\u2013 Employees LaboursOrganization charts with Departments, Communication Matrix and Contact details (Phone Number & of key personnel)(All Documents both Corporate Level & Local Region/Plant/Factory Level)",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 4,
+        "text": "Factory/Warehouse locations, distance to site, Map",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 5,
+        "text": "Compliance to Statuary requirements to Establish & Operate \u2013 Company Registration (Ministry of Corporate Affairs), Udyam Registration, Environmental clearance, NOC, Licenses and Permits, Municipal Clearance / Approval, Tax Compliance, GST/PF/ESI/PAN #",
+        "remarksHint": "GST Registration #:PF Registration #:ESI Registration #:PAN #:"
+      },
+      {
+        "slNo": 6,
+        "text": "Awards, Memberships in Forums, Associations, Accreditations & Certifications.(like QCI, ISO 9001, 14001, 45001, & 17025)Product Certifications",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 7,
+        "text": "Operational Capability / Production CapacityMaximum Production & Delivery Output, etc.",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 8,
+        "text": "Technical Criteria:Product Ranges, Shelf LifeStaff QualificationsEquipment and TechnologyExpertise and technological capabilities relevant to the product or service.Innovation and ability to provide advanced solutions. Investment in R & DCompatibility with your existing systems or processes.Ability to adapt to changes and new technologies.",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 9,
+        "text": "List of Plant, Production Equipment, Machineries, Tools.",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 10,
+        "text": "Calibration Certificates & Validation records for Production Equipment/Plant and Machineries,",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 11,
+        "text": "Quality Control Procedure/Plan, Quality Policy & Quality Objectives and Commitment Material Testing Plan Internal & External Testing Facilities/Lab setup arrangement, (For Both Pre-Production / Raw Martials & Postproduction / Final Product)Parameters & Limits and compliance to Codal References",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 12,
+        "text": "Sample Test Reports (For Both Pre-Production / Raw Martials & Postproduction / Final Product)",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 13,
+        "text": "List of Testing/Measuring Equipment / Tools and Calibrations & Validation Records",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 14,
+        "text": "Calibration Certificates & Validation Reports for Measuring & Testing Equipment & Tools",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 15,
+        "text": "Raw Materials & Finished Product Storage, Stockyard & Warehousing and Infrastructure Facilities",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 16,
+        "text": "Supply chain Management, All Raw Materials sources details, Approved Vendors / suppliers / manufactures",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 17,
+        "text": "Logistics plan, List of Vehicles, Transport, Delivery facilities & Capacities.",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 18,
+        "text": "Health & Safety Plan, HS Policy, HS Objectives and Commitment",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 19,
+        "text": "Any other Documents, references / Photographs",
+        "remarksHint": ""
+      }
+    ]
+  },
+  "supplier": {
+    "label": "Supplier",
+    "items": [
+      {
+        "slNo": 1,
+        "text": "Company profile - Brief Overview of overall setupDetails of Company Group, Parent Company, Subsidiary company, Year of Establishment, Registered Office & Regional offices / Branches,",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 2,
+        "text": "List of prestigious clients (Previous & Current)List of projects (completed & Current)",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 3,
+        "text": "Human Resources\u2013 Employees LaboursOrganization charts with Departments, Communication Matrix and Contact details (Phone Number & of key personnel)(All Documents both Corporate Level & Local Region/Plant/Factory Level)",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 4,
+        "text": "Quarry/Factory/Warehouse locations, distance to site, Map",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 5,
+        "text": "Compliance to Statuary requirements to Establish & Operate \u2013 Company Registration (Ministry of Corporate Affairs), Udyam Registration, Environmental clearance, NOC, Licenses and Permits, Municipal Clearance / Approval, Tax Compliance, GST/PF/ESI/PAN #",
+        "remarksHint": "GST Registration #:PF Registration #:ESI Registration #:PAN #:"
+      },
+      {
+        "slNo": 6,
+        "text": "Awards, Memberships in Forums, Associations, Accreditations & Certifications.(like QCI, ISO 9001, 14001, 45001, & 17025)Product Certifications",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 7,
+        "text": "Name & Details of ManufacturerAuthorised Dealer Letter",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 9,
+        "text": "Operational Capability / Supply CapacityProduction or service capacity to meet current and future demand.Scalability to handle fluctuations in order volumesMaximum Supply & Delivery Output, etc.",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 10,
+        "text": "Technical Criteria:Product Ranges, Shelf LifeStaff QualificationsEquipment and TechnologyExpertise and technological capabilities relevant to the product or service.Innovation and ability to provide advanced solutions. Investment in R & DCompatibility with your existing systems or processes.Ability to adapt to changes and new technologies.",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 11,
+        "text": "Delivery:Ability to meet delivery schedules and lead times.Flexibility and responsiveness to changes in demand.",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 12,
+        "text": "Finished Product Storage, Stockyard & Warehousing and Infrastructure Facilities",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 13,
+        "text": "Logistics plan, List of Vehicles, Transport, Delivery facilities & Capacities.",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 14,
+        "text": "Quality Assurance & Control Procedure / Plan, Quality Policy, Quality Objectives and CommitmentQuality of Product SuppliedConsistency and reliability of products or services.Certifications and compliance with industry standardsTrack record of meeting quality requirements.",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 15,
+        "text": "Health & Safety Plan, HS Policy, HS Objectives and Commitment",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 16,
+        "text": "Any other Documents, references / Photographs",
+        "remarksHint": ""
+      }
+    ]
+  },
+  "testing_agencies": {
+    "label": "Testing Agencies",
+    "items": [
+      {
+        "slNo": 1,
+        "text": "Company profile - Brief Overview of overall setupDetails of Company Group, Parent Company, Subsidiary company, Year of Establishment, Registered Office & Regional offices / Branches, Awards, Memberships in Forums, AssociationsCertifications (like ISO 9001, 14001, 45001, & 17025)",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 2,
+        "text": "Laboratory\u2019s Address & locations & Distance",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 3,
+        "text": "List of prestigious clients (Previous & Ongoing)List of projects (Completed & Ongoing)",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 4,
+        "text": "Human Resources\u2013 Employees LaboursOrganization charts with Departments, Communication Matrix and Contact details (Phone Number & of key personnel)",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 5,
+        "text": "Compliance to Statuary requirements to Establish & Operate \u2013 Company Registration (Ministry of Corporate Affairs), Udyam Registration, Environmental clearance, NOC, Licenses and Permits, Municipal Clearance / Approval, Tax Compliance, GST/PF/ESI/PAN No\u2019s",
+        "remarksHint": "GST Registration #:PF Registration #:ESI Registration #:PAN #:"
+      },
+      {
+        "slNo": 6,
+        "text": "QCI / NABL Accreditations with Scope of Certifications (List of Tests)",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 7,
+        "text": "Operational Capability:Testing Facilities / Lab setup arrangement, Space",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 8,
+        "text": "Technical Criteria:Staff & Technicians\u2019 QualificationsEquipment and Technology",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 9,
+        "text": "List of Testing / Measuring Equipment / Tools and Calibrations & Validation Certificates",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 10,
+        "text": "Quality Assurance Procedure/Plan, Quality Policy & Quality Objectives and Commitment",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 11,
+        "text": "Health & Safety PlanHS Policy, HS Objectives and Commitment",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 12,
+        "text": "Any other Documents, references / Photographs",
+        "remarksHint": ""
+      }
+    ]
+  },
+  "ready_mix_plant": {
+    "label": "Ready mix plant",
+    "items": [
+      {
+        "slNo": 1,
+        "text": "Company profile - Brief Overview of overall setupDetails of Company Group, Parent Company, Subsidiary company, Year of Establishment, Registered Office & Regional offices / Branches,",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 2,
+        "text": "Plant locations, distance, Map",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 3,
+        "text": "List of prestigious clients (Previous & Ongoing)List of projects (completed & Ongoing)Testimonial / References / Letter of Completion & appreciations",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 4,
+        "text": "Human Resources\u2013 Employees LaboursOrganization charts with Departments, Communication Matrix and Contact details (Phone Number & of key personnel)(Corporate Level, Local Regional Level & Plant)",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 5,
+        "text": "Compliance to Statuary requirements to Establish & Operate \u2013 Company Registration (Ministry of Corporate Affairs), Udyam Registration, Environmental clearance, NOC, Licenses and Permits, Municipal Clearance / Approval, Tax Compliance, GST/PF/ESI/PAN No.s",
+        "remarksHint": "GST Registration #:PF Registration #:ESI Registration #:PAN #:"
+      },
+      {
+        "slNo": 6,
+        "text": "List of Plant, Equipment, Machinery, Tools and Infrastructure Facilities.",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 7,
+        "text": "Calibration Certificates & Validation records for Production Equipment/Plant, RMC plant, and weigh bridge",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 8,
+        "text": "Operational Capability / Production CapacityMaximum Production & Delivery Output, Pumps, etc.",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 9,
+        "text": "Technical Criteria:Design Mix, Grades of Concrete, Ranges.Staff QualificationsEquipment and Technology",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 10,
+        "text": "Design Mix Grades, Details of Slump Retention Period",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 11,
+        "text": "List of Testing/Measuring Equipment / Tools and Calibrations & Validation Records",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 12,
+        "text": "Supply chain Management, All Raw Materials sources details, Approved Vendors / suppliers / manufactures",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 13,
+        "text": "Raw Material Storage / Stockyard Facilities",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 14,
+        "text": "Logistics plan, List of Vehicles, Transport, Transit millers and Delivery facilities & Capacities.",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 15,
+        "text": "Quality Assurance & Control Procedure/Plan, Quality Policy, Quality Objectives and Commitment Material Testing Plan Internal & External Testing Facilities/Lab setup arrangement, Sample Test Reports (For Both Raw Martials & Fresh & Hardened Concrete, etc.)Parameters & Limits and compliance to Codal References",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 16,
+        "text": "Health & Safety Plan, HS Policy, HS Objectives and Commitment",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 17,
+        "text": "Environmental & Social ResponsibilitySustainability Practices: Policies and practices related to environmental sustainability.Corporate Social Responsibility (CSR): CSR policies and initiatives.",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 18,
+        "text": "Temperature Control arrangement for raw materials & Sprinklers System on Raw materials, Protection from Heat while Transit, Chilled water Plant / Ice.",
+        "remarksHint": ""
+      }
+    ]
+  },
+  "source_quarry": {
+    "label": "Source / Quarry",
+    "items": [
+      {
+        "slNo": 1,
+        "text": "Supplier: Registered / Unregistered Company",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 2,
+        "text": "Supplier: Company Licence /GST Registration",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 3,
+        "text": "Quarry: Licenced or not",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 4,
+        "text": "Have permits from Ministries / Departments / Local Administration",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 5,
+        "text": "Area & Quantity /volume allowed to Quarry by Departments",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 6,
+        "text": "Infra Structure, Internal access Roads & External Road to site. Distance from site / Route Map",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 7,
+        "text": "Logistics / Vehicles / Heavy Earth moving Machineries & Equipment",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 8,
+        "text": "Initial Tests conducted by Company / Quarry",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 9,
+        "text": "Sample Collected for 3rd Party Testing at Various depths and various locations",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 10,
+        "text": "Visual observation of Raw Material for Quality",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 11,
+        "text": "Consistency/Variation of Raw material throughout / Within Quarry",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 12,
+        "text": "Possibility of Contamination, Vegetations/Roots/ Organic Materials, Oil / Hazardous chemical spillage on Raw materials",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 13,
+        "text": "Overburden removal prior to loading",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 14,
+        "text": "Dumps & Stockpiles Locations",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 15,
+        "text": "Supply Risk / Possibility of interruptions - Factors",
+        "remarksHint": ""
+      },
+      {
+        "slNo": 16,
+        "text": "Other, if any",
+        "remarksHint": ""
+      }
+    ]
+  }
+}
