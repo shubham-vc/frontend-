@@ -24,6 +24,31 @@ const levelBadgeColors = [
   "bg-rose-100 text-rose-900",
 ];
 
+/**
+ * Collapsed-row label: backend sends E1 as ``Role: Full name`` and contacts as ``Name (Position)``.
+ * Show only the role/position in the summary row; expanded cards still use the full ``who.name``.
+ */
+export function escalationSummaryRoleLabel(displayName) {
+  const s = String(displayName || "").trim();
+  if (!s) return "—";
+
+  const colonIdx = s.indexOf(": ");
+  if (colonIdx > 0) {
+    const left = s.slice(0, colonIdx).trim();
+    const right = s.slice(colonIdx + 2).trim();
+    if (right) return left || s;
+  }
+
+  const open = s.lastIndexOf("(");
+  const close = s.lastIndexOf(")");
+  if (open !== -1 && close > open) {
+    const inner = s.slice(open + 1, close).trim();
+    if (inner) return inner;
+  }
+
+  return s;
+}
+
 /** Backend stores triggers like ``00:08:00`` (duration); show copy aligned with the matrix UI. */
 export function formatEscalationTriggerDisplay(raw) {
   if (raw == null) return "";
@@ -287,7 +312,9 @@ export default function EscalationMatrix({
                       <div key={i} className="px-2 py-4 text-center sm:px-4">
                         {level ? (
                           <div>
-                            <p className="text-sm font-medium text-foreground">{level.who.name}</p>
+                            <p className="text-sm font-medium text-foreground">
+                              {escalationSummaryRoleLabel(level.who.name)}
+                            </p>
                             <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
                               {level.trigger || "—"}
                             </p>

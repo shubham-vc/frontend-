@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { capitalCase } from "change-case";
-import { ClipboardList } from "lucide-react";
+import { ClipboardList, Send } from "lucide-react";
+import VendorInviteModal from "../../Vendor/VendorInviteModal";
 // import { capitalCase } from "../../Transmittal/stringCase";
 
 export default function CommunicationMatrixRegisterTable({
@@ -8,19 +10,35 @@ export default function CommunicationMatrixRegisterTable({
   rows = [],
   loading = false,
   onProjectChange,
+  /** Called after invite API succeeds (refresh matrix rows from parent) */
+  onInviteSuccess,
 }) {
+  const [inviteOpen, setInviteOpen] = useState(false);
+
   return (
     <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden mb-8">
       <div className="px-4 sm:px-6 py-4 sm:py-5 border-b border-border">
-        <div className="flex items-center gap-2 mb-1">
-          <ClipboardList className="w-5 h-5 text-primary shrink-0" />
-          <h2 className="text-base sm:text-lg font-semibold text-foreground">
-            Communication Matrix
-          </h2>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2 mb-1">
+              <ClipboardList className="w-5 h-5 text-primary shrink-0" />
+              <h2 className="text-base sm:text-lg font-semibold text-foreground">
+                Communication Matrix
+              </h2>
+            </div>
+            <p className="text-xs sm:text-sm text-muted-foreground">
+              Derived from active vendors and their communication contacts.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setInviteOpen(true)}
+            disabled={!projectOptions.length}
+            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-md border border-border bg-card text-sm font-medium text-foreground hover:bg-accent transition-colors disabled:opacity-50 shrink-0 self-start sm:self-center"
+          >
+            <Send className="w-4 h-4" /> Invite
+          </button>
         </div>
-        <p className="text-xs sm:text-sm text-muted-foreground">
-          Derived from active vendors and their communication contacts.
-        </p>
       </div>
 
       <div className="px-4 sm:px-6 py-3 border-b border-border">
@@ -72,14 +90,15 @@ export default function CommunicationMatrixRegisterTable({
               </tr>
             ) : (
               rows.map((row) => (
-                <tr key={row.sr_no} className="border-b border-border last:border-b-0 hover:bg-content-bg/50 transition-colors align-top">
+                <tr
+                  key={row.sr_no}
+                  className="border-b border-border last:border-b-0 hover:bg-content-bg/50 transition-colors align-top"
+                >
                   <td className="px-4 py-3 text-muted-foreground tabular-nums">{row.sr_no}</td>
                   <td className="px-4 py-3 text-foreground">{row.project_activity || "—"}</td>
                   <td className="px-4 py-3 text-foreground">
                     <div className="leading-relaxed">
                       <div className="font-medium">{row?.to?.name || "—"}</div>
-                      {row?.to?.email ? <div className="text-xs text-muted-foreground">{row.to.email}</div> : null}
-                      {row?.to?.phone ? <div className="text-xs text-muted-foreground">{row.to.phone}</div> : null}
                     </div>
                   </td>
                   <td className="px-4 py-3 text-foreground">
@@ -88,8 +107,6 @@ export default function CommunicationMatrixRegisterTable({
                         {row.cc.map((c, idx) => (
                           <div key={`${row.sr_no}-${idx}`} className="leading-relaxed">
                             <div className="font-medium">{c.name || "—"}</div>
-                            {c.email ? <div className="text-xs text-muted-foreground">{c.email}</div> : null}
-                            {c.phone ? <div className="text-xs text-muted-foreground">{c.phone}</div> : null}
                           </div>
                         ))}
                       </div>
@@ -103,7 +120,16 @@ export default function CommunicationMatrixRegisterTable({
           </tbody>
         </table>
       </div>
+
+      <VendorInviteModal
+        open={inviteOpen}
+        onClose={() => setInviteOpen(false)}
+        projectOptions={projectOptions}
+        defaultProjectId={projectId}
+        title="Invite vendors"
+        subtitle="Send onboarding invitations via email. Vendors complete the same profile form via the link."
+        onInvited={onInviteSuccess}
+      />
     </div>
   );
 }
-

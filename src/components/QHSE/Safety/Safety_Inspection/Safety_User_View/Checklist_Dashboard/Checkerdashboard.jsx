@@ -421,17 +421,25 @@ export default function CheckerDashboard() {
             return;
         }
         const dataUrl = sigCanvasRef.current.toDataURL("image/png");
-        const signatureBase64 = dataUrl.split(",")[1] || "";
-        if (!signatureBase64) {
+        const base64Part = dataUrl.split(",")[1] || "";
+        if (!base64Part) {
             showToast("Could not capture signature. Try again.", "error");
             return;
         }
+        const binary = atob(base64Part);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+        const signatureFile = new File(
+            [bytes],
+            `checker-signature-${detail.id}.png`,
+            { type: "image/png" }
+        );
+        const formData = new FormData();
+        formData.append("submissions", JSON.stringify(pendingApprovePayload.submissions || []));
+        formData.append("checker_signature", signatureFile);
         setSignatureSubmitting(true);
         try {
-            await approveSafetyChecklist(detail.id, {
-                ...pendingApprovePayload,
-                checker_signature_base64: signatureBase64,
-            });
+            await approveSafetyChecklist(detail.id, formData);
             showToast("Verification approved successfully.", "success");
             handleCloseSignatureModal();
             backToDashboard();

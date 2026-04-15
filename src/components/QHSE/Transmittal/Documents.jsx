@@ -1014,6 +1014,21 @@ function DocumentManager() {
               rows={cmRows}
               loading={cmLoading}
               onProjectChange={setCmProjectId}
+              onInviteSuccess={async () => {
+                if (!cmProjectId) return;
+                setCmLoading(true);
+                try {
+                  const res = await getDmsCommunicationMatrix({
+                    project_id: String(cmProjectId),
+                  });
+                  setCmRows(Array.isArray(res?.data?.rows) ? res.data.rows : []);
+                } catch (err) {
+                  handleApiError(err, "load communication matrix");
+                  setCmRows([]);
+                } finally {
+                  setCmLoading(false);
+                }
+              }}
             />
           )}
 

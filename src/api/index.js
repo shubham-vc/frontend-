@@ -769,7 +769,7 @@ export const listSafetyChecklists = (params = {}) =>
   NEWchecklistInstance.get("/safety/checklists/", {
     params: {
       project_id: params.project_id,
-      org_id: params.org_id,
+      org_id: params.org_id ?? resolveOrgId(),
       assigned_to_me: params.assigned_to_me,
       status: params.status,
     },
@@ -777,13 +777,19 @@ export const listSafetyChecklists = (params = {}) =>
   });
 
 // Start/initialize a safety checklist (status not_started → in_progress)
-export const startSafetyChecklist = (id) =>
+export const startSafetyChecklist = (id, params = {}) =>
   NEWchecklistInstance.post(`/safety/checklists/${id}/initialize/`, {}, {
+    params: {
+      org_id: params.org_id ?? resolveOrgId(),
+    },
     headers: { "Content-Type": "application/json" },
   });
 
-export const getSafetyChecklist = (id) =>
+export const getSafetyChecklist = (id, params = {}) =>
   NEWchecklistInstance.get(`/safety/checklists/${id}/`, {
+    params: {
+      org_id: params.org_id ?? resolveOrgId(),
+    },
     headers: { "Content-Type": "application/json" },
   });
 
@@ -794,21 +800,39 @@ export const createSafetyChecklist = (payload) =>
 
 export const submitSafetyChecklist = (id, payload = {}) =>
   NEWchecklistInstance.post(`/safety/checklists/${id}/submit/`, payload, {
-    headers: { "Content-Type": "application/json" },
+    params: {
+      org_id: resolveOrgId(),
+    },
+    headers:
+      payload instanceof FormData
+        ? { "Content-Type": "multipart/form-data" }
+        : { "Content-Type": "application/json" },
   });
 
 export const approveSafetyChecklist = (id, payload = {}) =>
   NEWchecklistInstance.post(`/safety/checklists/${id}/approve/`, payload, {
-    headers: { "Content-Type": "application/json" },
+    params: {
+      org_id: resolveOrgId(),
+    },
+    headers:
+      payload instanceof FormData
+        ? { "Content-Type": "multipart/form-data" }
+        : { "Content-Type": "application/json" },
   });
 
 export const rejectSafetyChecklist = (id, payload) =>
   NEWchecklistInstance.post(`/safety/checklists/${id}/reject/`, payload, {
+    params: {
+      org_id: resolveOrgId(),
+    },
     headers: { "Content-Type": "application/json" },
   });
 
-export const downloadSafetyReport = (id) =>
+export const downloadSafetyReport = (id, params = {}) =>
   NEWchecklistInstance.get(`/safety/checklists/${id}/report/`, {
+    params: {
+      org_id: params.org_id ?? resolveOrgId(),
+    },
     responseType: "blob",
   });
 
