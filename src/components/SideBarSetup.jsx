@@ -278,7 +278,7 @@ function SideBarSetup({ overrideNavItems }) {
 
       { name: "Safety", path: "/safety" },
       // { name: "Safety Observation", path: "/safetyObservation" },
-      { name: "DMS", path: "/documents" }
+      { name: "QHSE", path: "/documents" }
     ];
   } else if (rolee === "super admin") {
     navItems = [
