@@ -836,17 +836,40 @@ export const downloadSafetyReport = (id, params = {}) =>
     responseType: "blob",
   });
 
+  
 // ---- Permit To Work (PTW) ----
+
+// Templates
+export const listPTWTemplates = (params = {}) =>
+  NEWchecklistInstance.get("/templates/", {
+    params: {
+      code: params.code,
+    },
+    headers: { "Content-Type": "application/json" },
+  });
+
+export const getPTWTemplate = (id) =>
+  NEWchecklistInstance.get(`/templates/${id}/`, {
+    headers: { "Content-Type": "application/json" },
+  });
+
+// Approval flows
+export const listPTWApprovalFlows = () =>
+  NEWchecklistInstance.get("/approval-flows/", {
+    headers: { "Content-Type": "application/json" },
+  });
+
+// Permits
 export const listPermits = (params = {}) =>
   NEWchecklistInstance.get("/permits/", {
     params: {
-      project_id: params.project_id,
-      permit_type: params.permit_type,
+      template_id: params.template_id,
+      selected_flow_id: params.selected_flow_id,
       current_status: params.current_status,
       current_stage: params.current_stage,
-      applicant: params.applicant,
-      contractor: params.contractor,
-      assigned_to_me: params.assigned_to_me,
+      project_id: params.project_id,
+      organization_id: params.organization_id,
+      created_by_id: params.created_by_id,
     },
     headers: { "Content-Type": "application/json" },
   });
@@ -876,6 +899,10 @@ export const permitWorkflowAction = (id, payload) =>
     headers: { "Content-Type": "application/json" },
   });
 
+export const getPermitWorkflowLogs = (id) =>
+  NEWchecklistInstance.get(`/permits/${id}/workflow-logs/`, {
+    headers: { "Content-Type": "application/json" },
+  });
 
 export const getUsersByOrganizationId = async (id) =>
   organnizationInstance.get(`/user-orgnizationn-info/${id}`, {

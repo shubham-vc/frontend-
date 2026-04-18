@@ -22,7 +22,6 @@ export default function PermitToWorkDashboard() {
       try {
         const res = await listPermits({
           project_id: projectId || undefined,
-          assigned_to_me: true,
         });
         const data = res?.data;
         setItems(Array.isArray(data) ? data : data?.results || []);
@@ -38,13 +37,14 @@ export default function PermitToWorkDashboard() {
   const filteredItems = useMemo(() => {
     const q = searchText.trim().toLowerCase();
     if (!q) return items;
+
     return items.filter((row) => {
-      const name = `PTW #${row.id} ${row.type_label || row.permit_type || ""}`.toLowerCase();
-      const assignee = `${row.current_assignee_name || ""} ${row.current_assignee_role || ""}`.toLowerCase();
+      const name = `ptw #${row.id}`.toLowerCase();
       const status = `${row.current_status || ""}`.toLowerCase();
-      return name.includes(q) || assignee.includes(q) || status.includes(q);
+      const stage = `${row.current_stage || ""}`.toLowerCase();
+      return name.includes(q) || status.includes(q) || stage.includes(q);
     });
-  }, [items]);
+  }, [items, searchText]);
 
   return (
     <div className="min-h-screen bg-muted/40 p-4 sm:p-6 md:p-8">
@@ -115,18 +115,18 @@ export default function PermitToWorkDashboard() {
                   <tr key={row.id} className="border-b text-sm">
                     <td className="px-3 py-3 text-muted-foreground">{idx + 1}</td>
                     <td className="px-3 py-3 font-medium text-foreground">
-                      PTW #{row.id} · {row.type_label || row.permit_type}
+                      PTW #{row.id}
                     </td>
                     <td className="px-3 py-3 text-foreground">
-                      {row.current_assignee_name || row.current_assignee_role || "-"}
+                      {row.current_stage ? row.current_stage.replaceAll("_", " ") : "-"}
                     </td>
                     <td className="px-3 py-3">
                       <span className="rounded-full border px-2 py-0.5 text-xs capitalize">
-                        {(row.progress_status || row.current_status || "-").replaceAll("_", " ")}
+                        {(row.current_status || "-").replaceAll("_", " ")}
                       </span>
                     </td>
                     <td className="px-3 py-3 text-muted-foreground">
-                      {row.current_status === "approved" || row.current_status === "completed" ? "Available" : "-"}
+                      {row.current_status === "approved" ? "Available" : "-"}
                     </td>
                     <td className="px-3 py-3">
                       <button

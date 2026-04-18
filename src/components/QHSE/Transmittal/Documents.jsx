@@ -31,6 +31,14 @@ import CommunicationMatrixRegisterTable from "../OrganizationChart/Communication
 import EscalationMatrix from "../OrganizationChart/EscalationMatrix";
 import MomFolderView from "../ConstructionPrograms/MomFolderView";
 import BoxFileRegister from "../BoxFile/BoxFileRegister";
+import MIRForm from "../MIR/MaterialInspectionRequest/MIR";
+import EquipmentInspectionReport from "../MIR/MaterialInspectionRequest/EquipmentInspectionReport";
+import WorkInspectionRequest from "../WIR/WorkInspectionRequest";
+import AreaClearanceForm from "../WIR/AreaClearanceForm";
+import PVE from "../PeriodicVendorEvaluation/PVE";
+import RFI from "../RequestForInformation/RFI";
+import ContactDirectory from "../ContactDirectory/ContactDirectory";
+import InternalNCR from "../NCR/InternalNCR";
 
 const RESOURCES_ROOT_NAME = "Resources";
 const RESOURCES_DEFAULT_SUBFOLDERS = ["Minimum Manpower", "QC Assets"];
@@ -505,6 +513,70 @@ function DocumentManager() {
     [currentFolder]
   );
 
+  const isMirFolder = useMemo(() => {
+    if (!currentFolder) return false;
+    const curName = normalizeDmsFolderTitle(currentFolder.name);
+    if (!(curName === "mir" || curName.includes("mir"))) return false;
+
+    const map = new Map(Object.values(folderMap).map((f) => [String(f.id), f]));
+    const parent = currentFolder.parentId != null ? map.get(String(currentFolder.parentId)) : null;
+    if (!parent) return false;
+    const parentName = normalizeDmsFolderTitle(parent.name);
+    return parentName.includes("material inspection request");
+  }, [currentFolder, folderMap]);
+
+  const isEquipmentInspectionReportFolder = useMemo(() => {
+    if (!currentFolder) return false;
+    const curName = normalizeDmsFolderTitle(currentFolder.name);
+    return curName === "plant and equipment inspection report";
+  }, [currentFolder]);
+
+  const isWirWorkInspectionRequestFolder = useMemo(() => {
+    if (!currentFolder) return false;
+    const curName = normalizeDmsFolderTitle(currentFolder.name);
+    if (curName !== "work inspection request") return false;
+    const map = new Map(Object.values(folderMap).map((f) => [String(f.id), f]));
+    const parent = currentFolder.parentId != null ? map.get(String(currentFolder.parentId)) : null;
+    if (!parent) return false;
+    const parentName = normalizeDmsFolderTitle(parent.name);
+    return parentName === "wir";
+  }, [currentFolder, folderMap]);
+
+  const isWirAreaClearanceFormFolder = useMemo(() => {
+    if (!currentFolder) return false;
+    const curName = normalizeDmsFolderTitle(currentFolder.name);
+    if (curName !== "area clearance form") return false;
+    const map = new Map(Object.values(folderMap).map((f) => [String(f.id), f]));
+    const parent = currentFolder.parentId != null ? map.get(String(currentFolder.parentId)) : null;
+    if (!parent) return false;
+    const parentName = normalizeDmsFolderTitle(parent.name);
+    return parentName === "wir";
+  }, [currentFolder, folderMap]);
+
+  const isPeriodicVendorEvaluationFolder = useMemo(() => {
+    if (!currentFolder) return false;
+    const curName = normalizeDmsFolderTitle(currentFolder.name);
+    return curName === "periodic vendor evaluation";
+  }, [currentFolder]);
+
+  const isRequestForInformationFolder = useMemo(() => {
+    if (!currentFolder) return false;
+    const curName = normalizeDmsFolderTitle(currentFolder.name);
+    return curName === "request for information";
+  }, [currentFolder]);
+
+  const isContactDirectoryFolder = useMemo(() => {
+    if (!currentFolder) return false;
+    const curName = normalizeDmsFolderTitle(currentFolder.name);
+    return curName === "contact directory";
+  }, [currentFolder]);
+
+  const isInternalNcrFolder = useMemo(() => {
+    if (!currentFolder) return false;
+    const curName = normalizeDmsFolderTitle(currentFolder.name);
+    return curName === "internal ncr";
+  }, [currentFolder]);
+
   useEffect(() => {
     if (
       !isMinimumManpowerFolder &&
@@ -748,7 +820,15 @@ function DocumentManager() {
       isCommunicationMatrixFolder ||
       isEscalationMatrixFolder ||
       isMomMinutesFolder ||
-      isRegistersBoxFilesFolder
+      isRegistersBoxFilesFolder ||
+      isMirFolder ||
+      isEquipmentInspectionReportFolder ||
+      isWirWorkInspectionRequestFolder ||
+      isWirAreaClearanceFormFolder ||
+      isPeriodicVendorEvaluationFolder ||
+      isRequestForInformationFolder ||
+      isContactDirectoryFolder ||
+      isInternalNcrFolder
     )
       return;
     handleCreateDocument();
@@ -829,7 +909,17 @@ function DocumentManager() {
           <button
             type="button"
             onClick={handlePrimaryCreateAction}
-            disabled={isRegistersBoxFilesFolder}
+            disabled={
+              isRegistersBoxFilesFolder ||
+              isMirFolder ||
+              isEquipmentInspectionReportFolder ||
+              isWirWorkInspectionRequestFolder ||
+              isWirAreaClearanceFormFolder ||
+              isPeriodicVendorEvaluationFolder ||
+              isRequestForInformationFolder ||
+              isContactDirectoryFolder ||
+              isInternalNcrFolder
+            }
             className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none"
           >
             <Plus size={18} />
@@ -1047,6 +1137,22 @@ function DocumentManager() {
 
           {isRegistersBoxFilesFolder && <BoxFileRegister folderId={currentFolder.id} />}
 
+          {isMirFolder && <MIRForm />}
+
+          {isEquipmentInspectionReportFolder && <EquipmentInspectionReport />}
+
+          {isWirWorkInspectionRequestFolder && <WorkInspectionRequest />}
+
+          {isWirAreaClearanceFormFolder && <AreaClearanceForm />}
+
+          {isPeriodicVendorEvaluationFolder && <PVE />}
+
+          {isRequestForInformationFolder && <RFI />}
+
+          {isContactDirectoryFolder && <ContactDirectory />}
+
+          {isInternalNcrFolder && <InternalNCR />}
+
           {/* Subfolders + files/documents as list view */}
           {(() => {
             // For Resources leaf registers, only show register table (no generic folder list table).
@@ -1056,7 +1162,15 @@ function DocumentManager() {
               isCommunicationMatrixFolder ||
               isEscalationMatrixFolder ||
               isMomMinutesFolder ||
-              isRegistersBoxFilesFolder
+              isRegistersBoxFilesFolder ||
+              isMirFolder ||
+              isEquipmentInspectionReportFolder ||
+              isWirWorkInspectionRequestFolder ||
+              isWirAreaClearanceFormFolder ||
+              isPeriodicVendorEvaluationFolder ||
+              isRequestForInformationFolder ||
+              isContactDirectoryFolder ||
+              isInternalNcrFolder
             ) {
               return null;
             }

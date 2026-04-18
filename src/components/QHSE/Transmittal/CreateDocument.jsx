@@ -23,6 +23,9 @@ import {
   DEFAULT_PQD_DOCUMENT_NO,
   DEFAULT_DMP_DOCUMENT_NO,
   DEFAULT_WMS_DOCUMENT_NO,
+  DEFAULT_TEST_REPORT_DOCUMENT_NO,
+  TEST_REPORT_TYPE_OPTIONS,
+  INHOUSE_TEST_REPORT_OPTIONS,
   createDefaultFullSystemChecklist,
   createDefaultPqpAnnexRows,
   createFullSystemChecklistRow,
@@ -33,10 +36,16 @@ import {
   createDefaultWmsConstructionSequence,
   createDefaultWmsAnnexures,
 } from "./approvedVendors";
+
 import {
   PQD_CHECKLIST_TYPE_OPTIONS,
   createPqdChecklistRowsForType,
 } from "./pqdChecklists";
+
+import CoreCutterMethod from "./DocTypes/TestReports/InhouseTestReports/CoreCutterMethod";
+import SandReplacementMethod from "./DocTypes/TestReports/InhouseTestReports/SandReplacementMethod";
+import ThirdPartyReport from "./DocTypes/TestReports/ThirdPartyReport/ThirdPartyReport";
+
 import { createDefaultDmpChecklistRows } from "./dmpChecklists";
 import { getDraft, addDraft, removeDraft, hasFormContent, setPendingAdd } from "./transmittalStorage";
 import { capitalCase } from "./stringCase";
@@ -199,6 +208,32 @@ export default function CreateDocument() {
       });
       return;
     }
+    if (type === "Test Reports") {
+      update({
+        documentType: type,
+        materialType: "",
+        makeStatus: "",
+        product: "",
+        brand: "",
+        materialRefNo: DEFAULT_TEST_REPORT_DOCUMENT_NO,
+        materialDescription: "",
+        materialRemarks: "",
+        areaOfApplication: "",
+        specReference: "",
+        checklistItem3Option: "Project Specification",
+        checklistItem3SectionClass: "",
+        pqdChecklistType: "",
+        pqdChecklistRows: [],
+        dmpChecklistRows: [],
+        wmsScopeObjective: "",
+        wmsReferences: createDefaultWmsReferences(),
+        wmsConstructionSequence: createDefaultWmsConstructionSequence(),
+        wmsAnnexures: createDefaultWmsAnnexures(),
+        testReportType: "",
+        inhouseTestReportType: "",
+      });
+      return;
+    }
     update({
       documentType: type,
       materialType: "",
@@ -215,6 +250,8 @@ export default function CreateDocument() {
       wmsReferences: createDefaultWmsReferences(),
       wmsConstructionSequence: createDefaultWmsConstructionSequence(),
       wmsAnnexures: createDefaultWmsAnnexures(),
+      testReportType: "",
+      inhouseTestReportType: "",
     });
   };
 
@@ -414,7 +451,8 @@ export default function CreateDocument() {
           {formData.documentType === "Project Plans" ||
             formData.documentType === "Pre-Qualification" ||
             formData.documentType === "Design Mix" ||
-            formData.documentType === "Method Statement"
+            formData.documentType === "Method Statement" ||
+            formData.documentType === "Test Reports"
             ? capitalCase("type of document")
             : `${capitalCase("type of document")} / ${capitalCase("material submittal type")}`}
         </h2>
@@ -521,6 +559,70 @@ export default function CreateDocument() {
                 <div className="shrink-0 sm:text-right">
                   <div className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
                     {capitalCase("document")} / WMS No.
+                  </div>
+                  <div className="mt-1 inline-block bg-orange-50 text-primary font-mono text-xs px-2 py-0.5 rounded-sm tabular-nums">
+                    {formData.materialRefNo || "—"}
+                  </div>
+                </div>
+              </div>
+            ) : formData.documentType === "Test Reports" ? (
+              <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between xl:gap-6">
+                <div className="flex flex-col md:flex-row md:items-end gap-4 min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 w-full md:max-w-[260px]">
+                    <DocTypeSelector
+                      selected={formData.documentType}
+                      onSelect={handleDocTypeSelect}
+                      showTitle={false}
+                    />
+                  </div>
+
+                  <div className="min-w-0 flex-1 w-full md:max-w-[260px]">
+                    <label className="block text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1.5">
+                      {capitalCase("test report type")}
+                    </label>
+                    <select
+                      value={formData.testReportType}
+                      onChange={(e) =>
+                        update({
+                          testReportType: e.target.value,
+                          inhouseTestReportType: "",
+                        })
+                      }
+                      className="w-full h-9 text-xs rounded-sm border border-gray-200 bg-white px-3 py-1 focus:outline-none focus:ring-2 focus:ring-primary"
+                    >
+                      <option value="">{capitalCase("select test report type")}</option>
+                      {TEST_REPORT_TYPE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {formData.testReportType === "Inhouse Test Report" && (
+                    <div className="min-w-0 flex-1 w-full md:max-w-[280px]">
+                      <label className="block text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1.5">
+                        {capitalCase("inhouse test type")}
+                      </label>
+                      <select
+                        value={formData.inhouseTestReportType}
+                        onChange={(e) => update({ inhouseTestReportType: e.target.value })}
+                        className="w-full h-9 text-xs rounded-sm border border-gray-200 bg-white px-3 py-1 focus:outline-none focus:ring-2 focus:ring-primary"
+                      >
+                        <option value="">{capitalCase("select inhouse test type")}</option>
+                        {INHOUSE_TEST_REPORT_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                <div className="shrink-0 xl:text-right w-full xl:w-auto pt-2 xl:pt-0 border-t border-gray-100 xl:border-0">
+                  <div className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
+                    {capitalCase("document")} / TR No.
                   </div>
                   <div className="mt-1 inline-block bg-orange-50 text-primary font-mono text-xs px-2 py-0.5 rounded-sm tabular-nums">
                     {formData.materialRefNo || "—"}
@@ -705,6 +807,50 @@ export default function CreateDocument() {
                       }));
                     }}
                   />
+                </motion.div>
+              )}
+              {formData.documentType === "Test Reports" && (
+                <motion.div
+                  key="test-reports"
+                  variants={section}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                  className="space-y-4"
+                >
+                  <div>
+                    <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                      {capitalCase(getDescriptionLabelForDocumentType(formData.documentType))}
+                    </label>
+                    <textarea
+                      className="mt-1 min-h-[80px] w-full rounded-md border border-gray-200 bg-white resize-y px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                      value={formData.materialDescription}
+                      onChange={(e) => update({ materialDescription: e.target.value })}
+                      placeholder={capitalCase("enter description for submittal details")}
+                      rows={3}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                      {capitalCase("remarks")}
+                    </label>
+                    <textarea
+                      className="mt-1 min-h-[80px] w-full rounded-md border border-gray-200 bg-white resize-y px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                      value={formData.materialRemarks}
+                      onChange={(e) => update({ materialRemarks: e.target.value })}
+                      placeholder={capitalCase("enter remarks")}
+                      rows={3}
+                    />
+                  </div>
+
+                  {formData.testReportType === "Inhouse Test Report" &&
+                    formData.inhouseTestReportType === "Core Cutter Method" && <CoreCutterMethod />}
+
+                  {formData.testReportType === "Inhouse Test Report" &&
+                    formData.inhouseTestReportType === "Sand Replacement Method" && <SandReplacementMethod />}
+
+                  {formData.testReportType === "Third Party Test Report" && <ThirdPartyReport />}
                 </motion.div>
               )}
             </AnimatePresence>

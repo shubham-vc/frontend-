@@ -1,1071 +1,752 @@
-import React, { useEffect, useState, useRef } from "react";
-import {
-    ShieldCheck,
-    MapPin,
-    User,
-    FileText,
-    Upload,
-    Plus,
-    Trash2,
-} from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { ShieldCheck } from "lucide-react";
 import { toast } from "react-hot-toast";
-import { parseQuestionsFromExcel } from "./utils/parsePermitExcel";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import SignatureCanvas from "react-signature-canvas";
 import {
-    createPermit,
-    getPermit,
-    submitPermit,
-    updatePermit,
+  createPermit,
+  getPermit,
+  listPTWTemplates,
+  getPTWTemplate,
+  submitPermit,
+  updatePermit,
+  getUsersByProject,
+  getUsersByOrganization,
+  resolveActiveProjectId,
+  resolveOrgId,
 } from "../../../../api";
 
-// Permit types and their visible fields (from docs/fields.txt)
-const PERMIT_TYPES = [
-    "Blasting Work",
-    "Confined Space Work",
-    "Electrical Work",
-    "Excavation Work",
-    "General Work",
-    "Height Work",
-    "Hot Work",
-    "Lifting permit",
-    "Night work",
-    "Open manhole cutout",
-];
-
-const PERMIT_TYPE_FIELDS = {
-    "Blasting Work": ["applicant", "contractor", "typeAndScope", "validity", "dateAndtime", "desiredDateTime", "expiryDateTime", "remarks"],
-    "Confined Space Work": ["applicant", "contractor", "typeAndScope", "location", "validity", "dateAndtime", "desiredDateTime", "expiryDateTime", "remarks"],
-    "Electrical Work": ["applicant", "contractor", "typeAndScope", "location", "validity", "dateAndtime", "desiredDateTime", "expiryDateTime", "remarks"],
-    "Excavation Work": ["applicant", "contractor", "typeAndScope", "equipments", "validity", "dateAndtime", "desiredDateTime", "expiryDateTime", "noWorkmens", "remarks"],
-    "General Work": ["applicant", "contractor", "typeAndScope", "location", "validity", "dateAndtime", "desiredDateTime", "expiryDateTime", "remarks"],
-    "Height Work": ["applicant", "contractor", "typeAndScope", "location", "validity", "dateAndtime", "desiredDateTime", "expiryDateTime", "remarks"],
-    "Hot Work": ["applicant", "contractor", "typeAndScope", "location", "validity", "dateAndtime", "desiredDateTime", "expiryDateTime", "remarks"],
-    "Lifting permit": ["applicant", "contractor", "typeAndScope", "location", "equipments", "validity", "dateAndtime", "desiredDateTime", "expiryDateTime", "workers", "remarks"],
-    "Night work": ["applicant", "contractor", "typeAndScope", "validity", "dateAndtime", "desiredDateTime", "expiryDateTime", "location", "noWorkmens", "remarks"],
-    "Open manhole cutout": ["applicant", "contractor", "typeAndScope", "location", "validity", "dateAndtime", "desiredDateTime", "expiryDateTime", "activity", "activityDate", "activityStartTime", "activityEndTime", "remarks"],
-};
-
-const MAX_BULK_UPLOAD_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
-const ALLOWED_BULK_UPLOAD_TYPES = [
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/vnd.ms-excel",
-];
-const DEFAULT_QUESTION_OPTIONS = [
-    { value: "Yes", submission: "P" },
-    { value: "No", submission: "N" },
-    { value: "N/A", submission: "NA" },
-];
-
-const SIGNATURE_FIELDS = [
-    { key: "preparedBy", label: "Prepared By Signature" },
-    { key: "checkedBy", label: "Checked By Signature" },
-    { key: "authorizedBy", label: "Authorized By Signature" },
-];
-
 function PermitToWork() {
-    const navigate = useNavigate();
-    const [searchParams] = useSearchParams();
-    const permitId = searchParams.get("permitId");
-    // FORM STATE
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const permitId = searchParams.get("permitId");
+  const hydratingPermitRef = useRef(false);
 
-    const [form, setForm] = useState({
-        type: "",
-        contractor: "",
-        location: "",
-        typeAndScope: "",
-        dateAndtime: "",
-        validity: "",
-        desiredDateTime: "",
-        expiryDateTime: "",
-        equipments: [],
-        noWorkmens: "",
-        workers: [
-            { name: "", designation: "" }
-        ],
-        workerId: "",
-        activity: "",
-        activityDate: "",
-        activityStartTime: "",
-        activityEndTime: "",
-        extension: "",
-        applicant: "",
-        authority: "",
-        remarks: "",
+  const [templates, setTemplates] = useState([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState("");
+  const [templateDetail, setTemplateDetail] = useState(null);
+  const [selectedFlowId, setSelectedFlowId] = useState("");
+  const [formData, setFormData] = useState({});
+  const [checklistAnswers, setChecklistAnswers] = useState([]);
+  const [stageAssignments, setStageAssignments] = useState([]);
+  const [organizationUsers, setOrganizationUsers] = useState([]);
+  const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [loadingTemplate, setLoadingTemplate] = useState(false);
+  const [loadingPermit, setLoadingPermit] = useState(false);
+  const [loadingLocation, setLoadingLocation] = useState(false);
+
+  const projectId = resolveActiveProjectId?.() || null;
+  const organizationId = resolveOrgId?.() || null;
+
+  const normalizeUsers = (users) => {
+    return (users || []).map((u) => ({
+      id: u.id,
+      name: u.first_name
+        ? `${u.first_name} ${u.last_name || ""}`.trim()
+        : u.name || u.username || `User ${u.id}`,
+      role:
+        u.role ||
+        (Array.isArray(u.roles) ? u.roles[0] : "") ||
+        u.role_name ||
+        u.user_role ||
+        u.designation ||
+        "",
+    }));
+  };
+
+  useEffect(() => {
+    const run = async () => {
+      try {
+        const usersPromise = projectId
+          ? getUsersByProject(projectId)
+          : organizationId
+            ? getUsersByOrganization(organizationId)
+            : Promise.resolve({ data: [] });
+        const [templatesRes, usersRes] = await Promise.all([listPTWTemplates(), usersPromise]);
+
+        const templateList = Array.isArray(templatesRes?.data)
+          ? templatesRes.data
+          : templatesRes?.data?.results || [];
+
+        const usersList = Array.isArray(usersRes?.data)
+          ? usersRes.data
+          : usersRes?.data?.results || [];
+
+        setTemplates(templateList);
+        setOrganizationUsers(normalizeUsers(usersList));
+      } catch (err) {
+        toast.error(err?.response?.data?.detail || "Failed to load PTW setup data.");
+      }
+    };
+
+    run();
+  }, [projectId, organizationId]);
+
+  const buildInitialFormData = (fieldsConfig) => {
+    const next = {};
+    (fieldsConfig || []).forEach((row) => {
+      const fd = row.field_definition || {};
+      const key = fd.key;
+      if (!key) return;
+
+      if (fd.default_value !== undefined && fd.default_value !== null) {
+        next[key] = fd.default_value;
+        return;
+      }
+
+      if (fd.field_type === "multi_select" || fd.field_type === "array") {
+        next[key] = [];
+      } else {
+        next[key] = "";
+      }
     });
+    return next;
+  };
 
-    // STATES
-    const [questions, setQuestions] = useState([]);
-    const [errors, setErrors] = useState({});
-    const [questionCount, setQuestionCount] = useState(1);
-    const [bulkUploadLoading, setBulkUploadLoading] = useState(false);
-    const bulkUploadInputRef = useRef(null);
-    const sigCanvasRef = useRef(null);
-    const [isSignatureModalOpen, setIsSignatureModalOpen] = useState(false);
-    const [activeSignatureKey, setActiveSignatureKey] = useState(null);
-    const [permitSignatures, setPermitSignatures] = useState({
-        preparedBy: { image: "", date: "" },
-        checkedBy: { image: "", date: "" },
-        authorizedBy: { image: "", date: "" },
-    });
-    const [saving, setSaving] = useState(false);
-    const [loadingLocation, setLoadingLocation] = useState(false);
+  const buildInitialChecklistAnswers = (questions) =>
+    (questions || []).map((q) => ({
+      question_id: q.id,
+      answer: "",
+      photo_url: "",
+    }));
 
-    useEffect(() => {
-        if (!permitId) return;
-        const load = async () => {
-            try {
-                const res = await getPermit(permitId);
-                const p = res?.data || {};
-                setForm((prev) => ({
-                    ...prev,
-                    type: p.type_label || prev.type,
-                    contractor: p.contractor || "",
-                    location: p.location || "",
-                    typeAndScope: p.type_and_scope || "",
-                    dateAndtime: p.start_datetime ? String(p.start_datetime).slice(0, 16) : "",
-                    validity: p.validity_date || "",
-                    desiredDateTime: p.desired_datetime ? String(p.desired_datetime).slice(0, 16) : "",
-                    expiryDateTime: p.expiry_datetime ? String(p.expiry_datetime).slice(0, 16) : "",
-                    equipments: (p.equipments || []).map((e) => e.equipment_name).filter(Boolean),
-                    noWorkmens: p.no_workmens ?? "",
-                    workers: (p.workers || []).length
-                        ? p.workers.map((w) => ({ name: w.name || "", designation: w.designation || "" }))
-                        : [{ name: "", designation: "" }],
-                    workerId: p.worker_id || "",
-                    activity: p.activity || "",
-                    activityDate: p.activity_date || "",
-                    activityStartTime: p.activity_start_time || "",
-                    activityEndTime: p.activity_end_time || "",
-                    extension: p.extension || "",
-                    applicant: p.applicant || "",
-                    authority: p.authority || "",
-                    remarks: p.remarks || "",
-                }));
-                setQuestions(
-                    (p.questions || []).map((q) => ({
-                        question: q.question || "",
-                        photo_required: !!q.photo_required,
-                        options: (q.options || []).map((o) => ({
-                            value: o.value || "",
-                            submission: o.submission || "P",
-                        })),
-                    }))
-                );
-                if (p.signatures) {
-                    setPermitSignatures({
-                        preparedBy: p.signatures.preparedBy || { image: "", date: "" },
-                        checkedBy: p.signatures.checkedBy || { image: "", date: "" },
-                        authorizedBy: p.signatures.authorizedBy || { image: "", date: "" },
-                    });
-                }
-            } catch (err) {
-                toast.error(err?.response?.data?.detail || "Failed to load permit.");
-            }
-        };
-        load();
-    }, [permitId]);
+  const buildInitialStageAssignments = (flowId, template) => {
+    const flowLink = (template?.flow_options || []).find(
+      (x) => String(x?.approval_flow?.id) === String(flowId)
+    );
+    const stages = flowLink?.approval_flow?.stages || [];
 
+    return stages.map((stage) => ({
+      flow_stage_id: stage.id,
+      assigned_user_id: "",
+      assigned_user_name: "",
+      assigned_role_name: stage.role_name || "",
+    }));
+  };
 
-    useEffect(() => {
-        if (!showField("location")) return;
+  const fetchUserLocation = async (fieldKey) => {
+    if (!navigator.geolocation) {
+      toast.error("Geolocation not supported by your browser.");
+      return;
+    }
 
-        if (!navigator.geolocation) {
-            toast.error("Geolocation not supported by your browser.");
-            return;
-        }
+    setLoadingLocation(true);
 
-        setLoadingLocation(true);
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const { latitude, longitude } = position.coords;
 
-        navigator.geolocation.getCurrentPosition(
-            async (position) => {
-                const { latitude, longitude } = position.coords;
-
-                try {
-                    // Optional: Convert lat/lng to readable address (Reverse Geocoding)
-                    const res = await fetch(
-                        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`
-                    );
-                    const data = await res.json();
-
-                    const address =
-                        data?.display_name ||
-                        `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
-
-                    setForm((prev) => ({
-                        ...prev,
-                        location: address,
-                    }));
-                } catch (err) {
-                    // fallback to lat/lng
-                    setForm((prev) => ({
-                        ...prev,
-                        location: `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
-                    }));
-                } finally {
-                    setLoadingLocation(false);
-                }
-            },
-            (error) => {
-                setLoadingLocation(false);
-
-                if (error.code === 1) {
-                    toast.error("Location permission denied. Please enter manually.");
-                } else {
-                    toast.error("Unable to fetch location.");
-                }
-            }
-        );
-    }, [form.type]);
-
-
-    const showField = (fieldName) => {
-        if (!form.type) return false;
-        return PERMIT_TYPE_FIELDS[form.type]?.includes(fieldName) ?? false;
-    };
-
-    // VALIDATOR HANDLER
-    const validateForm = () => {
-        const newErrors = {};
-
-        // fiels validation
-        if (!form.type) newErrors.type = "Permit type is required";
-        if (!form.applicant) newErrors.applicant = "Applicant is required";
-        if (!form.contractor) newErrors.contractor = "contractor is required";
-
-
-        // fields visiual management
-        if (showField("location") && !form.location) newErrors.location = "Location is required";
-        if (showField("dateAndtime") && !form.dateAndtime) newErrors.dateAndtime = "Start date required";
-
-        if (
-            showField("activityStartTime") &&
-            form.activityStartTime &&
-            form.activityEndTime &&
-            form.activityEndTime <= form.activityStartTime
-        ) {
-            newErrors.activityEndTime = "End time must be after start time";
-        }
-
-        if (showField("workers")) {
-            form.workers.forEach((w, i) => {
-                if (!w.name) newErrors[`worker_${i}`] = "Worker name required";
-            });
-        }
-
-        setErrors(newErrors);
-        return Object.keys(newErrors).length === 0;
-    };
-
-    // HANDLERS 
-
-    const handleChange = (e) => {
-        setForm({ ...form, [e.target.name]: e.target.value });
-    };
-
-    /* Bulk Upload Handler */
-    const handleBulkUpload = (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-
-        const name = (file.name || "").toLowerCase();
-        const isExcel =
-            name.endsWith(".xlsx") ||
-            name.endsWith(".xls") ||
-            ALLOWED_BULK_UPLOAD_TYPES.includes(file.type);
-        if (!isExcel) {
-            toast.error("Please upload an Excel file (.xlsx or .xls).");
-            e.target.value = "";
-            return;
-        }
-
-        if (file.size > MAX_BULK_UPLOAD_FILE_SIZE_BYTES) {
-            toast.error("File is too large. Maximum size is 5MB.");
-            e.target.value = "";
-            return;
-        }
-
-        setBulkUploadLoading(true);
-        const reader = new FileReader();
-
-        reader.onload = (event) => {
-            try {
-                const arrayBuffer = event.target?.result;
-                if (!arrayBuffer || !(arrayBuffer instanceof ArrayBuffer)) {
-                    toast.error("Could not read file.");
-                    return;
-                }
-                const { questions: extracted, errors: parseErrors } =
-                    parseQuestionsFromExcel(arrayBuffer);
-
-                if (parseErrors.length > 0) {
-                    parseErrors.forEach((msg) => toast.error(msg));
-                }
-                if (extracted.length === 0) {
-                    setBulkUploadLoading(false);
-                    if (bulkUploadInputRef.current) bulkUploadInputRef.current.value = "";
-                    return;
-                }
-
-                const newQuestions = extracted.map((question) => ({
-                    question: question.trim(),
-                    photo_required: false,
-                    options: [...DEFAULT_QUESTION_OPTIONS],
-                }));
-                // Log questions + options as JSON in console
-                console.log(
-                    "Bulk-uploaded safety checklist:",
-                    JSON.stringify(newQuestions, null, 2)
-                );
-                setQuestions((prev) => [...prev, ...newQuestions]);
-                toast.success(`${newQuestions.length} question(s) added from Excel.`);
-            } catch (err) {
-                toast.error(err?.message || "Failed to process Excel file.");
-            } finally {
-                setBulkUploadLoading(false);
-                if (bulkUploadInputRef.current) bulkUploadInputRef.current.value = "";
-            }
-        };
-
-        reader.onerror = () => {
-            toast.error("Failed to read file.");
-            setBulkUploadLoading(false);
-            if (bulkUploadInputRef.current) bulkUploadInputRef.current.value = "";
-        };
-
-        reader.readAsArrayBuffer(file);
-    };
-
-
-
-    // QUESTION HANDLER
-    const handleAddQuestion = () => {
-        const count = Number(questionCount) || 1;
-
-        const newQuestions = Array.from({ length: count }, () => ({
-            question: "",
-            photo_required: false,
-            options: [
-                { value: "Yes", submission: "P" },
-                { value: "No", submission: "N" },
-                { value: "N/A", submission: "NA" },
-            ],
-        }));
-
-        setQuestions((prev) => [...prev, ...newQuestions]);
-    };
-
-    const handleRemoveQuestion = (index) => {
-        setQuestions((prev) => prev.filter((_, i) => i !== index));
-    };
-
-    const handleQuestionOptionAdd = (qIdx) => {
-        setQuestions((prev) => {
-            const updated = [...prev];
-            updated[qIdx].options.push({ value: "", submission: "P" });
-            return updated;
-        });
-    };
-
-    const handleQuestionOptionChange = (qIdx, field, value, optIdx) => {
-        setQuestions((prev) => {
-            const updated = [...prev];
-            updated[qIdx].options[optIdx][field] = value;
-            return updated;
-        });
-    };
-
-    const handlePhotoRequiredChange = (qIdx, checked) => {
-        setQuestions((prev) => {
-            const updated = [...prev];
-            updated[qIdx].photo_required = checked;
-            return updated;
-        });
-    };
-
-    const handleRemoveOption = (qIdx, optIdx) => {
-        setQuestions((prev) => {
-            const updated = [...prev];
-            updated[qIdx].options.splice(optIdx, 1);
-            return updated;
-        });
-    };
-
-    // WORKER HANDLERS
-    const handleWorkerChange = (index, field, value) => {
-        const updated = [...form.workers];
-        updated[index][field] = value;
-        setForm({ ...form, workers: updated });
-    };
-
-    const addWorker = () => {
-        setForm({
-            ...form,
-            workers: [...form.workers, { name: "", designation: "" }]
-        });
-    };
-
-    const removeWorker = (index) => {
-        if (form.workers.length === 1) return; // prevent removing last row
-
-        const updated = form.workers.filter((_, i) => i !== index);
-        setForm({ ...form, workers: updated });
-    };
-
-    // EQUIPMENTS WORKER
-    const handleEquipmentAdd = (value) => {
-        if (!form.equipments.includes(value)) {
-            setForm({ ...form, equipments: [...form.equipments, value] });
-        }
-    };
-
-    const removeEquipment = (value) => {
-        setForm({
-            ...form,
-            equipments: form.equipments.filter((e) => e !== value),
-        });
-    };
-
-
-    const handleSubmit = async () => {
-        if (!validateForm()) return;
-        if (!permitSignatures.preparedBy?.image) {
-            toast.error("Prepared By signature is required before submit.");
-            return;
-        }
-
-        const payload = {
-            ...form,
-            type: form.type,
-            questions: questions.map((q) => ({
-                question: q.question?.trim() || "",
-                photo_required: !!q.photo_required,
-                options: (q.options || []).map((opt) => ({
-                    value: opt.value?.trim() || "",
-                    submission: opt.submission || "P",
-                })),
-            })),
-            signatures: permitSignatures,
-        };
-
-        setSaving(true);
         try {
-            let id = permitId;
-            if (id) {
-                await updatePermit(id, payload);
-            } else {
-                const res = await createPermit(payload);
-                id = res?.data?.id;
-            }
-            if (!id) throw new Error("Permit id not found.");
-            await submitPermit(id);
-            toast.success("Permit submitted successfully.");
-            navigate("/safety/permit-to-work");
-        } catch (err) {
-            toast.error(err?.response?.data?.detail || err?.message || "Submit failed.");
-        } finally {
-            setSaving(false);
-        }
-    };
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`
+          );
+          const data = await res.json();
 
-    const openSignatureModal = (signatureKey) => {
-        setActiveSignatureKey(signatureKey);
-        setIsSignatureModalOpen(true);
-        setTimeout(() => {
-            sigCanvasRef.current?.clear();
-        }, 0);
-    };
+          const address =
+            data?.display_name ||
+            `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
 
-    const closeSignatureModal = () => {
-        setIsSignatureModalOpen(false);
-        setActiveSignatureKey(null);
-        sigCanvasRef.current?.clear();
-    };
-
-    const handleSaveSignature = () => {
-        if (!activeSignatureKey) return;
-        if (!sigCanvasRef.current || sigCanvasRef.current.isEmpty()) {
-            toast.error("Please provide your signature.");
-            return;
-        }
-        const image = sigCanvasRef.current.toDataURL("image/png");
-        const date = new Date().toISOString().split("T")[0];
-        setPermitSignatures((prev) => ({
+          setFormData((prev) => ({
             ...prev,
-            [activeSignatureKey]: { image, date },
-        }));
-        closeSignatureModal();
-        toast.success("Signature captured.");
+            [fieldKey]: address,
+          }));
+        } catch (err) {
+          setFormData((prev) => ({
+            ...prev,
+            [fieldKey]: `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
+          }));
+        } finally {
+          setLoadingLocation(false);
+        }
+      },
+      () => {
+        setLoadingLocation(false);
+        toast.error("Unable to fetch location.");
+      }
+    );
+  };
+
+  useEffect(() => {
+    if (!selectedTemplateId) {
+      setTemplateDetail(null);
+      setSelectedFlowId("");
+      setFormData({});
+      setChecklistAnswers([]);
+      setStageAssignments([]);
+      return;
+    }
+
+    if (hydratingPermitRef.current) return;
+
+    const run = async () => {
+      setLoadingTemplate(true);
+      try {
+        const res = await getPTWTemplate(selectedTemplateId);
+        const detail = res?.data;
+        setTemplateDetail(detail);
+
+        const defaultFlow =
+          (detail?.flow_options || []).find((x) => x.is_default)?.approval_flow?.id ||
+          detail?.flow_options?.[0]?.approval_flow?.id ||
+          "";
+
+        setSelectedFlowId(String(defaultFlow || ""));
+        setFormData(buildInitialFormData(detail?.fields_config || []));
+        setChecklistAnswers(buildInitialChecklistAnswers(detail?.checklist_template?.questions || []));
+        setStageAssignments(buildInitialStageAssignments(defaultFlow, detail));
+        (detail?.fields_config || []).forEach((row) => {
+          const fd = row.field_definition || {};
+          const key = fd.key;
+
+          if (!key) return;
+
+          const isLocationField =
+            key.toLowerCase().includes("location") ||
+            fd.label?.toLowerCase().includes("location");
+
+          if (isLocationField) {
+            fetchUserLocation(key);
+          }
+        });
+      } catch (err) {
+        toast.error(err?.response?.data?.detail || "Failed to load template details.");
+      } finally {
+        setLoadingTemplate(false);
+      }
     };
 
+    run();
+  }, [selectedTemplateId]);
 
+  useEffect(() => {
+    if (!selectedFlowId || !templateDetail) return;
+    setStageAssignments(buildInitialStageAssignments(selectedFlowId, templateDetail));
+  }, [selectedFlowId, templateDetail]);
+
+  useEffect(() => {
+    if (!permitId) return;
+
+    const run = async () => {
+      setLoadingPermit(true);
+      hydratingPermitRef.current = true;
+      try {
+        const res = await getPermit(permitId);
+        const permit = res?.data;
+
+        const templateId = permit?.template?.id;
+        const flowId = permit?.selected_flow?.id;
+
+        if (!templateId) {
+          throw new Error("Template not found in permit detail.");
+        }
+
+        const templateRes = await getPTWTemplate(templateId);
+        const detail = templateRes?.data;
+
+        setSelectedTemplateId(String(templateId));
+        setTemplateDetail(detail);
+        setSelectedFlowId(String(flowId || ""));
+        setFormData(permit?.form_data || {});
+        setChecklistAnswers(permit?.checklist_response || []);
+        setStageAssignments(
+          (permit?.stage_assignments || []).map((row) => ({
+            flow_stage_id: row?.flow_stage?.id,
+            assigned_user_id: row?.assigned_user_id || "",
+            assigned_user_name: row?.assigned_user_name || "",
+            assigned_role_name: row?.assigned_role_name || "",
+          }))
+        );
+      } catch (err) {
+        toast.error(err?.response?.data?.detail || err?.message || "Failed to load permit.");
+      } finally {
+        hydratingPermitRef.current = false;
+        setLoadingPermit(false);
+      }
+    };
+
+    run();
+  }, [permitId]);
+
+  const handleFieldChange = (key, value) => {
+    setFormData((prev) => ({
+      ...prev,
+      [key]: value,
+    }));
+  };
+
+  const handleChecklistAnswerChange = (questionId, field, value) => {
+    setChecklistAnswers((prev) =>
+      prev.map((row) => (row.question_id === questionId ? { ...row, [field]: value } : row))
+    );
+  };
+
+  const getUsersForStage = (roleName) => {
+    if (!roleName) return organizationUsers;
+
+    return organizationUsers.filter((u) =>
+      String(u.role || "")
+        .toLowerCase()
+        .includes(String(roleName).toLowerCase())
+    );
+  };
+
+  const handleStageAssignmentUserChange = (flowStageId, userId) => {
+    const user = organizationUsers.find((u) => String(u.id) === String(userId));
+
+    setStageAssignments((prev) =>
+      prev.map((row) =>
+        row.flow_stage_id === flowStageId
+          ? {
+              ...row,
+              assigned_user_id: user?.id || "",
+              assigned_user_name: user?.name || "",
+            }
+          : row
+      )
+    );
+  };
+
+  const validateForm = () => {
+    const nextErrors = {};
+
+    if (!selectedTemplateId) nextErrors.template = "Template is required.";
+    if (!selectedFlowId) nextErrors.selectedFlow = "Approval flow is required.";
+
+    (templateDetail?.fields_config || []).forEach((row) => {
+      const fd = row.field_definition || {};
+      const key = fd.key;
+      const required =
+        row.required_override !== null && row.required_override !== undefined
+          ? row.required_override
+          : fd.required_default;
+
+      const value = formData[key];
+
+      if (
+        required &&
+        (value === "" ||
+          value === null ||
+          value === undefined ||
+          (Array.isArray(value) && value.length === 0))
+      ) {
+        nextErrors[key] = `${fd.label || key} is required.`;
+      }
+    });
+
+    (stageAssignments || []).forEach((row) => {
+      if (!row.assigned_user_id) {
+        nextErrors[`stage_${row.flow_stage_id}`] = "Please assign a user for this stage.";
+      }
+    });
+
+    setErrors(nextErrors);
+    return Object.keys(nextErrors).length === 0;
+  };
+
+  const buildPayload = () => ({
+    template_id: Number(selectedTemplateId),
+    selected_flow_id: Number(selectedFlowId),
+    form_data: formData,
+    checklist_response: checklistAnswers,
+    stage_assignments: stageAssignments.map((row) => ({
+      flow_stage_id: Number(row.flow_stage_id),
+      assigned_user_id: Number(row.assigned_user_id),
+      assigned_user_name: row.assigned_user_name || "",
+      assigned_role_name: row.assigned_role_name || "",
+    })),
+    project_id: projectId || undefined,
+    organization_id: organizationId || undefined,
+  });
+
+  const handleSaveDraft = async () => {
+    if (!validateForm()) return;
+
+    setSaving(true);
+    try {
+      const payload = buildPayload();
+
+      if (permitId) {
+        await updatePermit(permitId, payload);
+        toast.success("Permit draft updated.");
+      } else {
+        const res = await createPermit(payload);
+        const id = res?.data?.id;
+        toast.success("Permit draft created.");
+        if (id) {
+          navigate(`/safety/permit-to-work/create?permitId=${id}`);
+        }
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || "Failed to save permit draft.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSubmitPermit = async () => {
+    if (!validateForm()) return;
+
+    setSaving(true);
+    try {
+      let id = permitId;
+      const payload = buildPayload();
+
+      if (id) {
+        await updatePermit(id, payload);
+      } else {
+        const res = await createPermit(payload);
+        id = res?.data?.id;
+      }
+
+      if (!id) throw new Error("Permit id not found.");
+
+      await submitPermit(id);
+      toast.success("Permit submitted successfully.");
+      navigate("/safety/permit-to-work");
+    } catch (err) {
+      const detail =
+        err?.response?.data?.detail ||
+        JSON.stringify(err?.response?.data || {}) ||
+        "Submit failed.";
+      toast.error(detail);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const getSafeOptions = (fieldDefinition) => {
+    const rules = fieldDefinition?.validation_rules || {};
+    if (Array.isArray(rules.choices)) return rules.choices;
+    if (Array.isArray(rules.select_options)) return rules.select_options;
+    return [];
+  };
+
+  const renderDynamicField = (row) => {
+    const fd = row.field_definition || {};
+    const key = fd.key;
+    if (!key) return null;
+
+    const value = formData[key];
+    const isLocationField =
+      key.toLowerCase().includes("location") ||
+      fd.label?.toLowerCase().includes("location");
+
+    if (fd.field_type === "textarea") {
+      return (
+        <div key={key} className="md:col-span-2">
+          <label className="font-semibold">{fd.label}</label>
+          <textarea
+            value={value || ""}
+            onChange={(e) => handleFieldChange(key, e.target.value)}
+            className="mt-2 w-full rounded-lg border p-2"
+            rows={4}
+          />
+          {errors[key] && <p className="mt-1 text-sm text-red-500">{errors[key]}</p>}
+        </div>
+      );
+    }
+
+    if (fd.field_type === "select") {
+      const options = getSafeOptions(fd);
+      return (
+        <div key={key}>
+          <label className="font-semibold">{fd.label}</label>
+          <select
+            value={value || ""}
+            onChange={(e) => handleFieldChange(key, e.target.value)}
+            className="mt-2 w-full rounded-lg border p-2"
+          >
+            <option value="">Select</option>
+            {options.map((opt, idx) => {
+              const val = typeof opt === "object" ? opt.value : opt;
+              const label = typeof opt === "object" ? opt.label || opt.value : opt;
+              return (
+                <option key={`${key}-${val}-${idx}`} value={val}>
+                  {label}
+                </option>
+              );
+            })}
+          </select>
+          {errors[key] && <p className="mt-1 text-sm text-red-500">{errors[key]}</p>}
+        </div>
+      );
+    }
+
+    if (fd.field_type === "multi_select") {
+      const options = getSafeOptions(fd);
+      const current = Array.isArray(value) ? value : [];
+
+      return (
+        <div key={key}>
+          <label className="font-semibold">{fd.label}</label>
+          <div className="mt-2 space-y-2">
+            {options.map((opt, idx) => {
+              const val = typeof opt === "object" ? opt.value : opt;
+              const label = typeof opt === "object" ? opt.label || opt.value : opt;
+              return (
+                <label key={`${key}-${val}-${idx}`} className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={current.includes(val)}
+                    onChange={(e) => {
+                      const next = e.target.checked
+                        ? [...current, val]
+                        : current.filter((x) => x !== val);
+                      handleFieldChange(key, next);
+                    }}
+                  />
+                  <span>{label}</span>
+                </label>
+              );
+            })}
+          </div>
+          {errors[key] && <p className="mt-1 text-sm text-red-500">{errors[key]}</p>}
+        </div>
+      );
+    }
+
+    let inputType = "text";
+    if (fd.field_type === "date") inputType = "date";
+    else if (fd.field_type === "datetime") inputType = "datetime-local";
+    else if (fd.field_type === "number") inputType = "number";
 
     return (
-        <div className="p-6 lg:p-10 bg-gray-50 min-h-screen">
-            <div className="max-w-6xl mx-auto bg-white shadow-lg rounded-2xl p-8">
-                {/* Header */}
-                <div className="flex items-center gap-4 mb-8">
-                    <div className="p-3 rounded-xl bg-orange-500 text-white">
-                        <ShieldCheck />
-                    </div>
-                    <div>
-                        <h1 className="text-2xl font-bold">Permit To Work</h1>
-                        <p className="text-gray-500 text-sm">
-                            Complete this form to request work authorization
-                        </p>
-                    </div>
-                </div>
-
-                {/* Permit Type + Applicant */}
-                <div className="grid md:grid-cols-2 gap-6 mb-6">
-                    <div>
-                        <label className="font-semibold">Permit Type</label>
-                        <select
-                            name="type"
-                            value={form.type}
-                            onChange={handleChange}
-                            className="w-full border rounded-lg p-2 mt-2"
-                        >
-                            <option value="" disabled>Select type</option>
-                            {PERMIT_TYPES.map((t) => (
-                                <option key={t} value={t}>{t}</option>
-                            ))}
-                        </select>
-                        {errors.type && (
-                            <p className="text-red-500 text-sm mt-1">{errors.type}</p>
-                        )}
-                    </div>
-
-
-                    <div>
-                        <label className="font-semibold">Type & Scope Of Work</label>
-                        <input
-                            name="typeAndScope"
-                            value={form.typeAndScope}
-                            onChange={handleChange}
-                            className="w-full border rounded-lg p-2 mt-2"
-                        />
-                    </div>
-
-                    {/* <div>
-                        <label className="font-semibold">Permit Applicant</label>
-                        <div className="flex items-center border rounded-lg mt-2 px-3">
-                            <User size={18} className="text-gray-400" />
-                            <input
-                                type="text"
-                                name="applicant"
-                                value={form.applicant}
-                                onChange={handleChange}
-                                className="w-full p-2 outline-none"
-                                placeholder="Permit applicant name"
-                            />
-                        </div>
-                        {errors.applicant && (
-                            <p className="text-red-500 text-sm mt-1">{errors.applicant}</p>
-                        )}
-                    </div> */}
-                </div>
-
-                {/* Contractor + Scope */}
-                <div className="grid md:grid-cols-2 gap-6 mb-6">
-                    {/* <div>
-                        <label className="font-semibold">Contractor</label>
-                        <input
-                            name="contractor"
-                            value={form.contractor}
-                            onChange={handleChange}
-                            className="w-full border rounded-lg p-2 mt-2"
-                        />
-
-                        {errors.contractor && (
-                            <p className="text-red-500 text-sm mt-1">{errors.contractor}</p>
-                        )}
-                    </div> */}
-
-
-
-                </div>
-
-                {/* Location */}
-                {showField("location") && (
-                    <div className="mb-6">
-                        <label className="font-semibold flex items-center gap-2">
-                            <MapPin size={16} /> Location
-                        </label>
-
-                        <div className="flex items-center border rounded-lg mt-2 px-3 bg-gray-50">
-                            <input
-                                name="location"
-                                value={form.location}
-                                onChange={handleChange}
-                                placeholder={loadingLocation ? "Fetching location..." : "Enter location"}
-                                className="w-full p-2 outline-none bg-transparent"
-                            />
-
-                            {loadingLocation && (
-                                <span className="text-xs text-gray-500 animate-pulse">
-                                    Detecting...
-                                </span>
-                            )}
-                        </div>
-
-                        {/* <button
-                            type="button"
-                            onClick={() => {
-                                setForm((prev) => ({ ...prev, location: "" }));
-                            }}
-                            className="text-sm text-blue-500 mt-2"
-                        >
-                            Refresh Location
-                        </button> */}
-                    </div>
-                )}
-
-                {showField("noWorkmens") && (
-                    <div className="mb-6">
-                        <label className="font-semibold">Number of workmens</label>
-                        <input
-                            type="number"
-                            name="noWorkmens"
-                            value={form.noWorkmens}
-                            onChange={handleChange}
-                            className="w-full border rounded-lg p-2 mt-2"
-                        />
-                    </div>
-                )}
-
-                {/* Date Section */}
-                <div className="grid md:grid-cols-3 gap-6 mb-6">
-                    <div>
-                        <label className="font-semibold">Start Date & Time</label>
-                        <input
-                            type="datetime-local"
-                            name="dateAndtime"
-                            value={form.dateAndtime}
-                            onChange={handleChange}
-                            className="w-full border rounded-lg p-2 mt-2"
-                        />
-                    </div>
-
-                    <div>
-                        <label className="font-semibold">Work Validity Date</label>
-                        <input
-                            type="date"
-                            name="validity"
-                            value={form.validity}
-                            onChange={handleChange}
-                            className="w-full border rounded-lg p-2 mt-2"
-                        />
-                    </div>
-
-                    <div>
-                        <label className="font-semibold">Expiry Date & Time</label>
-                        <input
-                            type="datetime-local"
-                            name="expiryDateTime"
-                            value={form.expiryDateTime}
-                            onChange={handleChange}
-                            className="w-full border rounded-lg p-2 mt-2"
-                        />
-                    </div>
-                </div>
-
-                {/* Worker Details */}
-                {showField("workers") && (
-                    <div className="mb-6">
-                        <label className="font-semibold">Workers</label>
-
-                        {form.workers.map((worker, index) => (
-                            <div key={index} className="grid md:grid-cols-3 gap-4 mt-3">
-                                <input
-                                    value={worker.name}
-                                    onChange={(e) =>
-                                        handleWorkerChange(index, "name", e.target.value)
-                                    }
-                                    placeholder="Worker Name"
-                                    className="border rounded-lg p-2"
-                                />
-
-                                <input
-                                    value={worker.designation}
-                                    onChange={(e) =>
-                                        handleWorkerChange(index, "designation", e.target.value)
-                                    }
-                                    placeholder="Designation"
-                                    className="border rounded-lg p-2"
-                                />
-
-                                <button
-                                    type="button"
-                                    onClick={() => removeWorker(index)}
-                                    disabled={form.workers.length === 1}
-                                    className={`rounded-lg px-3 text-white ${form.workers.length === 1
-                                        ? "bg-gray-300 cursor-not-allowed"
-                                        : "bg-red-500"
-                                        }`}
-                                >
-                                    <Trash2 size={18} />
-                                </button>
-                            </div>
-                        ))}
-
-                        <button
-                            type="button"
-                            onClick={addWorker}
-                            className="mt-3 bg-blue-500 text-white px-4 py-2 rounded-lg"
-                        >
-                            Add Worker
-                        </button>
-                    </div>)}
-
-                {/* Activity */}
-                <div className="grid md:grid-cols-3 gap-6 mb-6">
-                    {showField("activity") && (
-                        <div>
-                            <label className="font-semibold">Activity</label>
-                            <input
-                                name="activity"
-                                value={form.activity}
-                                onChange={handleChange}
-                                className="w-full border rounded-lg p-2 mt-2"
-                            />
-                        </div>)}
-
-                    {showField("activityDate") && (
-                        <div>
-                            <label className="font-semibold">Activity Date</label>
-                            <input
-                                type="date"
-                                name="activityDate"
-                                value={form.activityDate}
-                                onChange={handleChange}
-                                className="w-full border rounded-lg p-2 mt-2"
-                            />
-                        </div>)}
-
-                    {showField("equipments") && (
-                        <div>
-                            <label className="font-semibold">Equipments Used</label>
-
-                            <select
-                                onChange={(e) => handleEquipmentAdd(e.target.value)}
-                                className="w-full border rounded-lg p-2 mt-2"
-                            >
-                                <option value="">Select Equipment</option>
-                                <option value="Drill Machine">Drill Machine</option>
-                                <option value="Welding Machine">Welding Machine</option>
-                                <option value="Ladder">Ladder</option>
-                                <option value="Generator">Generator</option>
-                            </select>
-
-                            <div className="flex flex-wrap gap-2 mt-3">
-                                {form.equipments.map((eq, i) => (
-                                    <div
-                                        key={i}
-                                        className="bg-orange-100 text-orange-700 px-3 py-1 rounded-full flex items-center gap-2"
-                                    >
-                                        {eq}
-                                        <button
-                                            onClick={() => removeEquipment(eq)}
-                                            className="text-red-500"
-                                        >
-                                            ×
-                                        </button>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>)}
-                </div>
-                {(showField("activityStartTime") || showField("activityEndTime")) && (
-                    <div className="grid md:grid-cols-2 gap-6">
-                        <div>
-                            <label className="font-semibold">From Time</label>
-                            <input
-                                type="time"
-                                name="activityStartTime"
-                                value={form.activityStartTime}
-                                onChange={handleChange}
-                                className="w-full border rounded-lg p-2 mt-2"
-                            />
-                        </div>
-
-                        <div>
-                            <label className="font-semibold">To Time</label>
-                            <input
-                                type="time"
-                                name="activityEndTime"
-                                value={form.activityEndTime}
-                                onChange={handleChange}
-                                className="w-full border rounded-lg p-2 mt-2"
-                            />
-                        </div>
-                    </div>)}
-
-                {/* Safety Checklist */}
-                <div className="flex items-center justify-between mt-8 mb-4">
-                    <h2 className="text-lg font-bold flex items-center gap-2">
-                        <FileText size={18} /> Safety Checklist
-                    </h2>
-
-                    <div className="flex gap-3 items-center">
-
-                        {/* Bulk Upload */}
-                        <div className="relative">
-                            <input
-                                ref={bulkUploadInputRef}
-                                type="file"
-                                accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
-                                onChange={handleBulkUpload}
-                                disabled={bulkUploadLoading}
-                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
-                            />
-                            <button
-                                type="button"
-                                disabled={bulkUploadLoading}
-                                className="px-4 py-2 rounded-xl bg-orange-500 text-white flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
-                            >
-                                {bulkUploadLoading ? (
-                                    <>
-                                        <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                                        Uploading...
-                                    </>
-                                ) : (
-                                    <>
-                                        <Upload size={18} /> Bulk Upload
-                                    </>
-                                )}
-                            </button>
-                        </div>
-
-                        {/* Question Count Input */}
-                        <input
-                            type="number"
-                            min="1"
-                            value={questionCount}
-                            onChange={(e) => setQuestionCount(e.target.value)}
-                            className="w-24 border rounded-xl p-2 text-center"
-                            placeholder="No."
-                        />
-
-                        {/* Add Question */}
-                        <button
-                            type="button"
-                            onClick={handleAddQuestion}
-                            className="px-4 py-2 rounded-xl bg-orange-500 text-white flex items-center gap-2"
-                        >
-                            <Plus size={18} /> Add Question
-                        </button>
-                    </div>
-                </div>
-
-                {/* Questions */}
-                <div className="space-y-6">
-                    {questions.map((q, qIdx) => (
-                        <div
-                            key={qIdx}
-                            className="p-6 rounded-xl border bg-gray-50"
-                        >
-                            <div className="flex justify-between mb-4">
-                                <h3 className="font-bold">Question {qIdx + 1}</h3>
-
-                                <button
-                                    onClick={() => handleRemoveQuestion(qIdx)}
-                                    className="px-3 py-1 rounded text-red-500"
-                                >
-                                    <Trash2 size={18} />
-                                </button>
-                            </div>
-
-                            <textarea
-                                value={q.question}
-                                onChange={(e) => {
-                                    setQuestions((prev) => {
-                                        const updated = [...prev];
-                                        updated[qIdx].question = e.target.value;
-                                        return updated;
-                                    });
-                                }}
-                                className="w-full border rounded-lg p-2 mb-3"
-                            />
-
-                            {/* <div className="flex items-center gap-2 mb-2">
-                                <input
-                                    type="checkbox"
-                                    checked={!!q.photo_required}
-                                    onChange={(e) =>
-                                        handlePhotoRequiredChange(qIdx, e.target.checked)
-                                    }
-                                />
-                                <span className="text-sm text-gray-700">
-                                    Photo required
-                                </span>
-                            </div> */}
-
-                            <div className="space-y-2">
-                                {q.options.map((opt, optIdx) => (
-                                    <div key={optIdx} className="flex gap-2">
-                                        <input
-                                            value={opt.value}
-                                            onChange={(e) =>
-                                                handleQuestionOptionChange(
-                                                    qIdx,
-                                                    "value",
-                                                    e.target.value,
-                                                    optIdx
-                                                )
-                                            }
-                                            className="border rounded-lg p-2 flex-1"
-                                        />
-
-                                        <select
-                                            value={opt.submission}
-                                            onChange={(e) =>
-                                                handleQuestionOptionChange(
-                                                    qIdx,
-                                                    "submission",
-                                                    e.target.value,
-                                                    optIdx
-                                                )
-                                            }
-                                            className="border rounded-lg p-2"
-                                        >
-                                            <option value="P">Pass</option>
-                                            <option value="N">Fail</option>
-                                            <option value="NA">N/A</option>
-                                        </select>
-
-                                        <button
-                                            onClick={() => handleRemoveOption(qIdx, optIdx)}
-                                            className="px-2 bg-red-400 text-white rounded"
-                                        >
-                                            Delete
-                                        </button>
-                                    </div>
-                                ))}
-
-                                <button
-                                    onClick={() => handleQuestionOptionAdd(qIdx)}
-                                    className="px-3 py-1 bg-blue-500 text-white rounded"
-                                >
-                                    Add Option
-                                </button>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-
-                {/* Remarks */}
-                <div className="mt-8">
-                    <textarea
-                        name="remarks"
-                        value={form.remarks}
-                        onChange={handleChange}
-                        rows={4}
-                        className="w-full border rounded-lg p-3"
-                        placeholder="Remarks"
-                    />
-                </div>
-
-                <div className="mt-6">
-                    <h3 className="text-base font-semibold mb-3">Signatures</h3>
-                    <div className="grid md:grid-cols-3 gap-4">
-                        {SIGNATURE_FIELDS.map((field) => {
-                            const signed = permitSignatures[field.key];
-                            return (
-                                <div key={field.key} className="border rounded-xl p-3 bg-white">
-                                    <p className="text-sm font-medium mb-2">{field.label}</p>
-                                    <button
-                                        type="button"
-                                        onClick={() => openSignatureModal(field.key)}
-                                        className="w-full h-32 border border-dashed rounded-lg bg-gray-50 flex items-center justify-center overflow-hidden"
-                                    >
-                                        {signed.image ? (
-                                            <img
-                                                src={signed.image}
-                                                alt={field.label}
-                                                className="max-h-full max-w-full object-contain"
-                                            />
-                                        ) : (
-                                            <span className="text-sm text-gray-500">Tap to sign</span>
-                                        )}
-                                    </button>
-                                    <input
-                                        type="date"
-                                        readOnly
-                                        value={signed.date || ""}
-                                        className="w-full mt-2 border rounded-lg p-2 bg-gray-50 text-sm"
-                                    />
-                                </div>
-                            );
-                        })}
-                    </div>
-                </div>
-
-                {isSignatureModalOpen && (
-                    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
-                        <div className="w-full max-w-xl rounded-2xl bg-white p-5 shadow-2xl">
-                            <div className="mb-4 flex items-center justify-between">
-                                <h3 className="text-lg font-semibold">Capture Signature</h3>
-                                <button
-                                    type="button"
-                                    onClick={closeSignatureModal}
-                                    className="rounded-full px-2 py-1 text-lg font-bold text-gray-500 hover:bg-gray-100"
-                                >
-                                    ×
-                                </button>
-                            </div>
-                            <div className="rounded-lg border bg-white p-2">
-                                <SignatureCanvas
-                                    ref={sigCanvasRef}
-                                    penColor="#111827"
-                                    canvasProps={{
-                                        className: "h-44 w-full rounded-md border",
-                                    }}
-                                />
-                            </div>
-                            <div className="mt-4 flex justify-end gap-2">
-                                <button
-                                    type="button"
-                                    onClick={() => sigCanvasRef.current?.clear()}
-                                    className="rounded-md border px-4 py-2 text-sm"
-                                >
-                                    Clear
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={handleSaveSignature}
-                                    className="rounded-md bg-orange-500 px-4 py-2 text-sm text-white"
-                                >
-                                    Submit Signature
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                )}
-
-
-
-                {/* Footer */}
-                <div className="flex justify-end gap-4 mt-8">
-                    <button
-                        type="button"
-                        onClick={() => navigate("/safety/permit-to-work")}
-                        className="px-6 py-2 border rounded-lg"
-                    >
-                        Cancel
-                    </button>
-                    <button
-                        type="button"
-                        disabled={saving}
-                        onClick={handleSubmit}
-                        className="px-6 py-2 bg-orange-500 text-white rounded-lg disabled:opacity-60"
-                    >
-                        {saving ? "Submitting..." : "Submit Permit"}
-                    </button>
-                </div>
-            </div>
-        </div>
+      <div key={key}>
+        <label className="font-semibold">{fd.label}</label>
+        <input
+          type={inputType}
+          value={value || ""}
+          onChange={(e) => handleFieldChange(key, e.target.value)}
+          className="mt-2 w-full rounded-lg border p-2"
+          readOnly={isLocationField}
+        />
+        {isLocationField && loadingLocation && (
+          <p className="mt-1 text-xs text-gray-500">Fetching current location...</p>
+        )}
+        {errors[key] && <p className="mt-1 text-sm text-red-500">{errors[key]}</p>}
+      </div>
     );
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <div className="mx-auto max-w-6xl px-4 py-8">
+        <div className="rounded-2xl bg-white p-6 shadow-sm">
+          <div className="mb-8 flex items-center gap-3">
+            <div className="rounded-xl bg-orange-100 p-3 text-orange-600">
+              <ShieldCheck className="h-6 w-6" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold text-gray-900">
+                {permitId ? "Edit Permit To Work" : "Create Permit To Work"}
+              </h1>
+              <p className="text-sm text-gray-500">
+                Use the selected PTW template and approval flow to complete this permit.
+              </p>
+            </div>
+          </div>
+
+          {loadingPermit && (
+            <div className="mb-6 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-700">
+              Loading permit...
+            </div>
+          )}
+
+          <div className="grid gap-6 md:grid-cols-2">
+            <div>
+              <label className="font-semibold">Permit Template</label>
+              <select
+                value={selectedTemplateId}
+                onChange={(e) => setSelectedTemplateId(e.target.value)}
+                className="mt-2 w-full rounded-lg border p-2"
+              >
+                <option value="">Select template</option>
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} (v{t.version})
+                  </option>
+                ))}
+              </select>
+              {errors.template && <p className="mt-1 text-sm text-red-500">{errors.template}</p>}
+            </div>
+
+            <div>
+              <label className="font-semibold">Approval Flow</label>
+              <select
+                value={selectedFlowId}
+                onChange={(e) => setSelectedFlowId(e.target.value)}
+                className="mt-2 w-full rounded-lg border p-2"
+                disabled={!templateDetail}
+              >
+                <option value="">Select flow</option>
+                {(templateDetail?.flow_options || []).map((flowLink) => (
+                  <option key={flowLink.id} value={flowLink.approval_flow.id}>
+                    {flowLink.approval_flow.name}
+                  </option>
+                ))}
+              </select>
+              {errors.selectedFlow && (
+                <p className="mt-1 text-sm text-red-500">{errors.selectedFlow}</p>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-8">
+            {loadingTemplate && (
+              <p className="mb-4 text-sm text-gray-500">Loading template...</p>
+            )}
+
+            <h2 className="mb-4 text-lg font-semibold">Permit Details</h2>
+
+            {templateDetail && (templateDetail?.fields_config || []).length === 0 ? (
+              <p className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-3 text-sm text-gray-500">
+                No fields configured for this template.
+              </p>
+            ) : (
+              <div className="grid gap-6 md:grid-cols-2">
+                {(templateDetail?.fields_config || []).map(renderDynamicField)}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-10">
+            <h2 className="mb-4 text-lg font-semibold">Checklist</h2>
+
+            {(templateDetail?.checklist_template?.questions || []).length === 0 ? (
+              <p className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-3 text-sm text-gray-500">
+                No checklist questions.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {(templateDetail?.checklist_template?.questions || []).map((q) => {
+                  const answerRow = checklistAnswers.find((x) => x.question_id === q.id) || {};
+
+                  return (
+                    <div key={q.id} className="rounded-xl border p-4">
+                      <p className="font-medium">{q.question}</p>
+
+                      <div className="mt-3 flex flex-wrap gap-4">
+                        {(q.options || []).map((opt, idx) => {
+                          const value = typeof opt === "object" ? opt.value : opt;
+                          return (
+                            <label key={`${q.id}-${idx}-${value}`} className="flex items-center gap-2">
+                              <input
+                                type="radio"
+                                name={`question_${q.id}`}
+                                checked={answerRow.answer === value}
+                                onChange={() =>
+                                  handleChecklistAnswerChange(q.id, "answer", value)
+                                }
+                              />
+                              <span>{value}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+
+                      {q.photo_required && (
+                        <div className="mt-3">
+                          <label className="text-sm font-medium">Photo URL</label>
+                          <input
+                            type="text"
+                            value={answerRow.photo_url || ""}
+                            onChange={(e) =>
+                              handleChecklistAnswerChange(q.id, "photo_url", e.target.value)
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                            placeholder="Enter photo URL"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-10">
+            <h2 className="mb-4 text-lg font-semibold">Stage Assignments</h2>
+
+            {stageAssignments.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-3 text-sm text-gray-500">
+                No stages configured.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {(stageAssignments || []).map((row) => {
+                  const flowLink = (templateDetail?.flow_options || []).find(
+                    (x) => String(x?.approval_flow?.id) === String(selectedFlowId)
+                  );
+                  const stage = (flowLink?.approval_flow?.stages || []).find(
+                    (s) => s.id === row.flow_stage_id
+                  );
+                  const usersForStage = getUsersForStage(stage?.role_name);
+
+                  console.log("All users:", organizationUsers);
+                  console.log("Stage role:", stage?.role_name);
+
+                  return (
+                    <div key={row.flow_stage_id} className="rounded-xl border p-4">
+                      <p className="font-medium">{stage?.stage_label || row.assigned_role_name}</p>
+                      <p className="mb-2 text-sm text-gray-500">
+                        Role: {stage?.role_name || row.assigned_role_name}
+                      </p>
+
+                      <select
+                        value={row.assigned_user_id || ""}
+                        onChange={(e) =>
+                          handleStageAssignmentUserChange(row.flow_stage_id, e.target.value)
+                        }
+                        className="w-full rounded-lg border p-2"
+                      >
+                        <option value="">Select user</option>
+                        {usersForStage.length === 0 ? (
+                          <option disabled>No users available for this role</option>
+                        ) : (
+                          usersForStage.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.name}
+                            </option>
+                          ))
+                        )}
+                      </select>
+
+                      {errors[`stage_${row.flow_stage_id}`] && (
+                        <p className="mt-1 text-sm text-red-500">
+                          {errors[`stage_${row.flow_stage_id}`]}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-10 flex gap-3">
+            <button
+              type="button"
+              onClick={handleSaveDraft}
+              disabled={saving}
+              className="rounded-lg border px-4 py-2 font-medium"
+            >
+              {saving ? "Saving..." : "Save Draft"}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSubmitPermit}
+              disabled={saving}
+              className="rounded-lg bg-orange-500 px-4 py-2 font-medium text-white"
+            >
+              {saving ? "Submitting..." : "Submit Permit"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default PermitToWork;

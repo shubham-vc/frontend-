@@ -167,6 +167,9 @@ export const DEFAULT_PQD_DOCUMENT_NO = "HIPPL/API/HLP/QUA/PQD/01";
 export const DEFAULT_DMP_DOCUMENT_NO = "HIPPL/API/HLP/QUA/DMP/01";
 /** Default document no. shown for Method Statement (WMS). */
 export const DEFAULT_WMS_DOCUMENT_NO = "HIPPL/API/HLP/QUA/WMS/01";
+// Default document no. shown for Test Project 
+export const DEFAULT_TEST_REPORT_DOCUMENT_NO = "HIPPL/API/HLP/QUA/TR/01";
+
 
 /** Method Statement — reference row type (dropdown). */
 export const WMS_REFERENCE_TYPE_OPTIONS = [
@@ -419,6 +422,7 @@ export function getDescriptionLabelForDocumentType(documentType) {
   if (dt === "Pre-Qualification") return "Description of Pre Qualification";
   if (dt === "Design Mix") return "Description of Design Mix";
   if (dt === "Method Statement") return "Description of Method Statement";
+  if (documentType === "Test Reports") return "Description of Test Report";
   return `Description of ${dt}`;
 }
 
@@ -472,7 +476,20 @@ export function createDefaultFormData() {
     wmsReferences: createDefaultWmsReferences(),
     wmsConstructionSequence: createDefaultWmsConstructionSequence(),
     wmsAnnexures: createDefaultWmsAnnexures(),
+    testReportType: "",
+    inhouseTestReportType: "",
   };
 }
 
 export const defaultFormData = createDefaultFormData();
+
+
+export const TEST_REPORT_TYPE_OPTIONS = [
+  { value: "Inhouse Test Report", label: "Inhouse Test Report" },
+  { value: "Third Party Test Report", label: "Third Party Test Report" },
+];
+
+export const INHOUSE_TEST_REPORT_OPTIONS = [
+  { value: "Core Cutter Method", label: "Core Cutter Method" },
+  { value: "Sand Replacement Method", label: "Sand Replacement Method" },
+];
