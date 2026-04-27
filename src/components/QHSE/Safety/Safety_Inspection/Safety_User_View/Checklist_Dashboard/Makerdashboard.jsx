@@ -77,34 +77,82 @@ const PhotoViewButton = ({ url, label = "View Photo" }) => (
     </a>
 );
 
-const PhotoUploadArea = ({ id, previewBase64, onFileChange, label = "Attach photo" }) => (
-    <div className="mt-3">
-        <p className="mb-1.5 text-xs font-medium text-muted-foreground">{label}</p>
-        {previewBase64 ? (
-            <div className="relative inline-block">
-                <img src={previewBase64} alt="Preview" className="h-20 w-20 rounded-lg border border-border object-cover shadow-sm" />
-                <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-green-500 text-white shadow">
-                    <Check className="h-3 w-3" />
-                </span>
-            </div>
-        ) : (
-            <label
-                htmlFor={`photo-upload-${id}`}
-                className="flex cursor-pointer items-center gap-2 rounded-lg border-2 border-dashed border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:bg-muted/60"
-            >
-                <Upload className="h-4 w-4" />
-                <span>Click to upload or take a photo</span>
-            </label>
-        )}
-        <input
-            id={`photo-upload-${id}`}
-            type="file"
-            accept="image/*"
-            onChange={onFileChange}
-            className="hidden"
-        />
-    </div>
-);
+
+
+// const PhotoUploadArea = ({ id, previewBase64, onFileChange, label = "Attach photo" }) => (
+//     <div className="mt-3">
+//         <p className="mb-1.5 text-xs font-medium text-muted-foreground">{label}</p>
+//         {previewBase64 ? (
+//             <div className="relative inline-block">
+//                 <img src={previewUrl} alt="Preview" className="h-20 w-20 rounded-lg border border-border object-cover shadow-sm" />
+//                 <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-green-500 text-white shadow">
+//                     <Check className="h-3 w-3" />
+//                 </span>
+//             </div>
+//         ) : (
+//             <label
+//                 htmlFor={`photo-upload-${id}`}
+//                 className="flex cursor-pointer items-center gap-2 rounded-lg border-2 border-dashed border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:bg-muted/60"
+//             >
+//                 <Upload className="h-4 w-4" />
+//                 <span>Click to upload or take a photo</span>
+//             </label>
+//         )}
+//         <input
+//             id={`photo-upload-${id}`}
+//             type="file"
+//             accept="image/*"
+//             onChange={onFileChange}
+//             className="hidden"
+//         />
+//     </div>
+// );
+
+
+
+const PhotoUploadArea = ({ id, previewBase64, onFileChange, label = "Attach photo" }) => {
+    const previewUrl = previewBase64
+        ? typeof previewBase64 === "string"
+            ? previewBase64
+            : URL.createObjectURL(previewBase64)
+        : null;
+
+    return (
+        <div className="mt-3">
+            <p className="mb-1.5 text-xs font-medium text-muted-foreground">{label}</p>
+
+            {previewUrl ? (
+                <div className="relative inline-block">
+                    <img
+                        src={previewUrl}
+                        alt="Preview"
+                        className="h-20 w-20 rounded-lg border border-border object-cover shadow-sm"
+                    />
+                    <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-green-500 text-white shadow">
+                        <Check className="h-3 w-3" />
+                    </span>
+                </div>
+            ) : (
+                <label
+                    htmlFor={`photo-upload-${id}`}
+                    className="flex cursor-pointer items-center gap-2 rounded-lg border-2 border-dashed border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:bg-muted/60"
+                >
+                    <Upload className="h-4 w-4" />
+                    <span>Click to upload or take a photo</span>
+                </label>
+            )}
+
+            <input
+                id={`photo-upload-${id}`}
+                type="file"
+                accept="image/*"
+                onChange={onFileChange}
+                className="hidden"
+            />
+        </div>
+    );
+};
+
 
 const RemarksBubble = ({ label, text }) => (
     <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
@@ -247,31 +295,86 @@ export default function MakerDashboard() {
     };
 
     // ── submit all fixes at once ────────────────────────────────
+    // const handleSubmitAllFixes = async () => {
+    //     if (!detail) return;
+    //     const submissions = (detail.items || [])
+    //         .map((item) => {
+    //             const sub = (item.submissions || []).find((s) =>
+    //                 MAKER_QUEUE_STATUSES.includes(s.status)
+    //             );
+    //             if (!sub) return null;
+    //             const payload = { submission_id: sub.id, maker_remarks: makerRemarks[sub.id] ?? "" };
+    //             const media = makerMedia[sub.id];
+    //             if (media) payload.maker_media_base64 = media;
+    //             return payload;
+    //         })
+    //         .filter(Boolean);
+    //     const payload = submissions.length ? { submissions } : {};
+    //     const isBulk = !submissions.length;
+    //     if (shouldShowMakerSignatureModal(detail, submissions, isBulk)) {
+    //         setPendingSubmitPayload(payload);
+    //         setIsMakerSignatureModalOpen(true);
+    //         return;
+    //     }
+
+    //     setSubmitting(true);
+    //     try {
+    //         await submitSafetyChecklist(detail.id, payload);
+    //         showToast("Submitted successfully", "success");
+    //         backToDashboard();
+    //         fetchList();
+    //     } catch (err) {
+    //         showToast(err?.response?.data?.detail || "Submit failed", "error");
+    //     } finally {
+    //         setSubmitting(false);
+    //     }
+    // };
+
+
+
+
+    // ── submit a single fix ─────────────────────────────────────
+
     const handleSubmitAllFixes = async () => {
         if (!detail) return;
+
         const submissions = (detail.items || [])
             .map((item) => {
                 const sub = (item.submissions || []).find((s) =>
                     MAKER_QUEUE_STATUSES.includes(s.status)
                 );
                 if (!sub) return null;
-                const payload = { submission_id: sub.id, maker_remarks: makerRemarks[sub.id] ?? "" };
-                const media = makerMedia[sub.id];
-                if (media) payload.maker_media_base64 = media;
-                return payload;
+
+                return {
+                    submission_id: sub.id,
+                    maker_remarks: makerRemarks[sub.id] ?? "",
+                };
             })
             .filter(Boolean);
-        const payload = submissions.length ? { submissions } : {};
+
         const isBulk = !submissions.length;
+
         if (shouldShowMakerSignatureModal(detail, submissions, isBulk)) {
-            setPendingSubmitPayload(payload);
+            setPendingSubmitPayload({ submissions });
             setIsMakerSignatureModalOpen(true);
             return;
         }
 
+        // ✅ Build FormData
+        const formData = new FormData();
+        formData.append("submissions", JSON.stringify(submissions));
+
+        // ✅ Attach files
+        submissions.forEach((sub) => {
+            const file = makerMedia[sub.submission_id];
+            if (file) {
+                formData.append("maker_media", file);
+            }
+        });
+
         setSubmitting(true);
         try {
-            await submitSafetyChecklist(detail.id, payload);
+            await submitSafetyChecklist(detail.id, formData);
             showToast("Submitted successfully", "success");
             backToDashboard();
             fetchList();
@@ -282,19 +385,73 @@ export default function MakerDashboard() {
         }
     };
 
-    // ── submit a single fix ─────────────────────────────────────
+
+    // const handleSubmitSingleFix = async (submissionId) => {
+    //     if (!detail) return;
+    //     const submissions = [];
+    //     (detail.items || []).forEach((item) => {
+    //         const sub = (item.submissions || []).find((s) => s.id === submissionId);
+    //         if (!sub) return;
+    //         const payload = { submission_id: sub.id, maker_remarks: makerRemarks[sub.id] ?? "" };
+    //         const media = makerMedia[sub.id];
+    //         if (media) payload.maker_media_base64 = media;
+    //         submissions.push(payload);
+    //     });
+    //     if (!submissions.length) { showToast("Could not find fix to submit.", "error"); return; }
+
+    //     if (shouldShowMakerSignatureModal(detail, submissions, false)) {
+    //         setPendingSubmitPayload({ submissions });
+    //         setIsMakerSignatureModalOpen(true);
+    //         return;
+    //     }
+
+    //     setSubmitting(true);
+    //     try {
+    //         await submitSafetyChecklist(detail.id, { submissions });
+    //         showToast("Fix submitted.", "success");
+
+    //         const res = await getSafetyChecklist(detail.id);
+    //         const data = res?.data || null;
+    //         setDetail(data);
+
+    //         const nextRemarks = {};
+    //         (data?.items || []).forEach((entry) => {
+    //             const match = (entry.submissions || []).find((s) =>
+    //                 MAKER_QUEUE_STATUSES.includes(s.status)
+    //             );
+    //             if (match) nextRemarks[match.id] = makerRemarks[match.id] ?? "";
+    //         });
+    //         setMakerRemarks(nextRemarks);
+    //         setMakerMedia((prev) => { const c = { ...prev }; delete c[submissionId]; return c; });
+    //         fetchList();
+    //     } catch (err) {
+    //         showToast(err?.response?.data?.detail || "Submit fix failed", "error");
+    //     } finally {
+    //         setSubmitting(false);
+    //     }
+    // };
+
+
+
     const handleSubmitSingleFix = async (submissionId) => {
         if (!detail) return;
+
         const submissions = [];
+
         (detail.items || []).forEach((item) => {
             const sub = (item.submissions || []).find((s) => s.id === submissionId);
             if (!sub) return;
-            const payload = { submission_id: sub.id, maker_remarks: makerRemarks[sub.id] ?? "" };
-            const media = makerMedia[sub.id];
-            if (media) payload.maker_media_base64 = media;
-            submissions.push(payload);
+
+            submissions.push({
+                submission_id: sub.id,
+                maker_remarks: makerRemarks[sub.id] ?? "",
+            });
         });
-        if (!submissions.length) { showToast("Could not find fix to submit.", "error"); return; }
+
+        if (!submissions.length) {
+            showToast("Could not find fix to submit.", "error");
+            return;
+        }
 
         if (shouldShowMakerSignatureModal(detail, submissions, false)) {
             setPendingSubmitPayload({ submissions });
@@ -302,9 +459,19 @@ export default function MakerDashboard() {
             return;
         }
 
+        // ✅ Build FormData
+        const formData = new FormData();
+        formData.append("submissions", JSON.stringify(submissions));
+
+        // ✅ Attach file (if exists)
+        const file = makerMedia[submissionId];
+        if (file) {
+            formData.append("maker_media", file);
+        }
+
         setSubmitting(true);
         try {
-            await submitSafetyChecklist(detail.id, { submissions });
+            await submitSafetyChecklist(detail.id, formData);
             showToast("Fix submitted.", "success");
 
             const res = await getSafetyChecklist(detail.id);
@@ -318,8 +485,16 @@ export default function MakerDashboard() {
                 );
                 if (match) nextRemarks[match.id] = makerRemarks[match.id] ?? "";
             });
+
             setMakerRemarks(nextRemarks);
-            setMakerMedia((prev) => { const c = { ...prev }; delete c[submissionId]; return c; });
+
+            // ✅ remove uploaded file after submit
+            setMakerMedia((prev) => {
+                const copy = { ...prev };
+                delete copy[submissionId];
+                return copy;
+            });
+
             fetchList();
         } catch (err) {
             showToast(err?.response?.data?.detail || "Submit fix failed", "error");
@@ -327,6 +502,7 @@ export default function MakerDashboard() {
             setSubmitting(false);
         }
     };
+
 
     const handleCloseMakerSignatureModal = () => {
         if (signatureSubmitting) return;
@@ -356,7 +532,19 @@ export default function MakerDashboard() {
             { type: "image/png" }
         );
         const formData = new FormData();
-        formData.append("submissions", JSON.stringify(pendingSubmitPayload.submissions || []));
+        // 1. Append submissions JSON
+        formData.append(
+            "submissions",
+            JSON.stringify(pendingSubmitPayload?.submissions || [])
+        );
+
+        // 2. Append files separately
+        (pendingSubmitPayload?.submissions || []).forEach((sub) => {
+            const file = makerMedia[sub.submission_id];
+            if (file) {
+                formData.append("maker_media", file);
+            }
+        });
         formData.append("maker_signature", signatureFile);
         setSignatureSubmitting(true);
         try {
@@ -458,8 +646,9 @@ export default function MakerDashboard() {
                                                             const file = e.target.files?.[0];
                                                             if (!file) return;
                                                             try {
-                                                                const base64 = await fileToBase64(file);
-                                                                setMakerMedia((prev) => ({ ...prev, [sub.id]: base64 }));
+                                                                // const base64 = await fileToBase64(file);
+                                                                // setMakerMedia((prev) => ({ ...prev, [sub.id]: base64 }));
+                                                                setMakerMedia((prev) => ({ ...prev, [sub.id]: file }));
                                                             } catch {
                                                                 showToast("Failed to read image file", "error");
                                                             }

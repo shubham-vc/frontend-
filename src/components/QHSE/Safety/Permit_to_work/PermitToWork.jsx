@@ -12,6 +12,7 @@ import {
   getUsersByProject,
   getUsersByOrganization,
   resolveActiveProjectId,
+  resolveCurrentUserDisplayName,
   resolveOrgId,
 } from "../../../../api";
 
@@ -37,6 +38,7 @@ function PermitToWork() {
 
   const projectId = resolveActiveProjectId?.() || null;
   const organizationId = resolveOrgId?.() || null;
+  const currentUserDisplayName = resolveCurrentUserDisplayName?.() || "";
 
   const normalizeUsers = (users) => {
     return (users || []).map((u) => ({
@@ -103,12 +105,7 @@ function PermitToWork() {
     return next;
   };
 
-  const buildInitialChecklistAnswers = (questions) =>
-    (questions || []).map((q) => ({
-      question_id: q.id,
-      answer: "",
-      photo_url: "",
-    }));
+  const buildInitialChecklistAnswers = () => [];
 
   const buildInitialStageAssignments = (flowId, template) => {
     const flowLink = (template?.flow_options || []).find(
@@ -122,6 +119,52 @@ function PermitToWork() {
       assigned_user_name: "",
       assigned_role_name: stage.role_name || "",
     }));
+  };
+
+  const isLocationField = (fieldDefinition = {}, key = "") => {
+    const keyText = String(key || "").toLowerCase();
+    const labelText = String(fieldDefinition?.label || "").toLowerCase();
+    return keyText.includes("location") || labelText.includes("location");
+  };
+
+  const isApplicantNameField = (fieldDefinition = {}, key = "") => {
+    const keyText = String(key || "").toLowerCase();
+    const labelText = String(fieldDefinition?.label || "").toLowerCase();
+
+    return (
+      keyText === "applicant_name" ||
+      keyText.includes("applicant") ||
+      labelText.includes("applicant name")
+    );
+  };
+
+  const applySystemFieldDefaults = (fieldsConfig = [], baseFormData = {}) => {
+    const nextDefaults = {};
+
+    (fieldsConfig || []).forEach((row) => {
+      const fieldDefinition = row.field_definition || {};
+      const key = fieldDefinition.key;
+      if (!key) return;
+
+      const currentValue = baseFormData[key];
+      const hasValue = !(
+        currentValue === "" ||
+        currentValue === null ||
+        currentValue === undefined
+      );
+
+      if (hasValue) return;
+
+      if (isApplicantNameField(fieldDefinition, key) && currentUserDisplayName) {
+        nextDefaults[key] = currentUserDisplayName;
+      }
+
+      if (isLocationField(fieldDefinition, key)) {
+        fetchUserLocation(key);
+      }
+    });
+
+    return nextDefaults;
   };
 
   const fetchUserLocation = async (fieldKey) => {
@@ -190,24 +233,19 @@ function PermitToWork() {
           detail?.flow_options?.[0]?.approval_flow?.id ||
           "";
 
+        const initialFormData = buildInitialFormData(detail?.fields_config || []);
+        const systemDefaults = applySystemFieldDefaults(
+          detail?.fields_config || [],
+          initialFormData
+        );
+
         setSelectedFlowId(String(defaultFlow || ""));
-        setFormData(buildInitialFormData(detail?.fields_config || []));
-        setChecklistAnswers(buildInitialChecklistAnswers(detail?.checklist_template?.questions || []));
-        setStageAssignments(buildInitialStageAssignments(defaultFlow, detail));
-        (detail?.fields_config || []).forEach((row) => {
-          const fd = row.field_definition || {};
-          const key = fd.key;
-
-          if (!key) return;
-
-          const isLocationField =
-            key.toLowerCase().includes("location") ||
-            fd.label?.toLowerCase().includes("location");
-
-          if (isLocationField) {
-            fetchUserLocation(key);
-          }
+        setFormData({
+          ...initialFormData,
+          ...systemDefaults,
         });
+        setChecklistAnswers(buildInitialChecklistAnswers());
+        setStageAssignments(buildInitialStageAssignments(defaultFlow, detail));
       } catch (err) {
         toast.error(err?.response?.data?.detail || "Failed to load template details.");
       } finally {
@@ -275,9 +313,24 @@ function PermitToWork() {
   };
 
   const handleChecklistAnswerChange = (questionId, field, value) => {
-    setChecklistAnswers((prev) =>
-      prev.map((row) => (row.question_id === questionId ? { ...row, [field]: value } : row))
-    );
+    setChecklistAnswers((prev) => {
+      const existingIndex = prev.findIndex((row) => row.question_id === questionId);
+
+      if (existingIndex >= 0) {
+        return prev.map((row, index) =>
+          index === existingIndex ? { ...row, [field]: value } : row
+        );
+      }
+
+      return [
+        ...prev,
+        {
+          question_id: questionId,
+          answer: field === "answer" ? value : "",
+          photo_url: field === "photo_url" ? value : "",
+        },
+      ];
+    });
   };
 
   const getUsersForStage = (roleName) => {
@@ -390,17 +443,32 @@ function PermitToWork() {
     try {
       let id = permitId;
       const payload = buildPayload();
+      let updateRes = null;
+      let createRes = null;
 
       if (id) {
-        await updatePermit(id, payload);
+        updateRes = await updatePermit(id, payload);
       } else {
-        const res = await createPermit(payload);
-        id = res?.data?.id;
+        createRes = await createPermit(payload);
+        id = createRes?.data?.id;
       }
 
       if (!id) throw new Error("Permit id not found.");
 
-      await submitPermit(id);
+      const submitRes = await submitPermit(id);
+      const submittedPermit = submitRes?.data;
+
+      console.log("PTW create response:", createRes?.data);
+      console.log("PTW update response:", updateRes?.data);
+      console.log("PTW submit response:", submitRes?.data);
+
+      if (
+        submittedPermit?.current_status !== "in_review" &&
+        submittedPermit?.current_status !== "approved"
+      ) {
+        throw new Error("Permit submit did not move to review state.");
+      }
+
       toast.success("Permit submitted successfully.");
       navigate("/safety/permit-to-work");
     } catch (err) {
@@ -427,9 +495,7 @@ function PermitToWork() {
     if (!key) return null;
 
     const value = formData[key];
-    const isLocationField =
-      key.toLowerCase().includes("location") ||
-      fd.label?.toLowerCase().includes("location");
+    const locationField = isLocationField(fd, key);
 
     if (fd.field_type === "textarea") {
       return (
@@ -518,9 +584,9 @@ function PermitToWork() {
           value={value || ""}
           onChange={(e) => handleFieldChange(key, e.target.value)}
           className="mt-2 w-full rounded-lg border p-2"
-          readOnly={isLocationField}
+          readOnly={locationField}
         />
-        {isLocationField && loadingLocation && (
+        {locationField && loadingLocation && (
           <p className="mt-1 text-xs text-gray-500">Fetching current location...</p>
         )}
         {errors[key] && <p className="mt-1 text-sm text-red-500">{errors[key]}</p>}
@@ -610,54 +676,118 @@ function PermitToWork() {
           </div>
 
           <div className="mt-10">
-            <h2 className="mb-4 text-lg font-semibold">Checklist</h2>
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-gray-900">Checklist</h2>
+                <p className="text-sm text-gray-500">
+                  Review each safety checkpoint before submitting this permit.
+                </p>
+              </div>
+              {!!(templateDetail?.checklist_template?.questions || []).length && (
+                <div className="rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-700">
+                  {(templateDetail?.checklist_template?.questions || []).length} questions
+                </div>
+              )}
+            </div>
 
             {(templateDetail?.checklist_template?.questions || []).length === 0 ? (
               <p className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-3 text-sm text-gray-500">
                 No checklist questions.
               </p>
             ) : (
-              <div className="space-y-4">
-                {(templateDetail?.checklist_template?.questions || []).map((q) => {
+              <div className="space-y-5">
+                {(templateDetail?.checklist_template?.questions || []).map((q, index) => {
                   const answerRow = checklistAnswers.find((x) => x.question_id === q.id) || {};
 
                   return (
-                    <div key={q.id} className="rounded-xl border p-4">
-                      <p className="font-medium">{q.question}</p>
+                    <div
+                      key={q.id}
+                      className="overflow-hidden rounded-2xl border border-gray-200 bg-gradient-to-br from-white to-orange-50/40 shadow-sm"
+                    >
+                      <div className="border-b border-gray-100 bg-white/80 px-5 py-4">
+                        <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                          <div className="flex items-start gap-3">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange-100 text-sm font-bold text-orange-700">
+                              {index + 1}
+                            </div>
+                            <div>
+                              <p className="text-base font-semibold text-gray-900">{q.question}</p>
+                              <p className="mt-1 text-xs uppercase tracking-wide text-gray-400">
+                                Select the most accurate answer
+                              </p>
+                            </div>
+                          </div>
 
-                      <div className="mt-3 flex flex-wrap gap-4">
-                        {(q.options || []).map((opt, idx) => {
-                          const value = typeof opt === "object" ? opt.value : opt;
-                          return (
-                            <label key={`${q.id}-${idx}-${value}`} className="flex items-center gap-2">
-                              <input
-                                type="radio"
-                                name={`question_${q.id}`}
-                                checked={answerRow.answer === value}
-                                onChange={() =>
-                                  handleChecklistAnswerChange(q.id, "answer", value)
-                                }
-                              />
-                              <span>{value}</span>
-                            </label>
-                          );
-                        })}
+                          <div className="flex items-center gap-2">
+                            {q.photo_required && (
+                              <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
+                                Photo required
+                              </span>
+                            )}
+                            {answerRow.answer && (
+                              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+                                Answered
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
 
-                      {q.photo_required && (
-                        <div className="mt-3">
-                          <label className="text-sm font-medium">Photo URL</label>
+                      <div className="px-5 py-5">
+                        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                        {(q.options || []).map((opt, idx) => {
+                          const value = typeof opt === "object" ? opt.value : opt;
+                          const selected = answerRow.answer === value;
+                          return (
+                            <button
+                              key={`${q.id}-${idx}-${value}`}
+                              type="button"
+                              onClick={() =>
+                                handleChecklistAnswerChange(q.id, "answer", value)
+                              }
+                              className={[
+                                "group rounded-2xl border px-4 py-3 text-left transition-all duration-150",
+                                selected
+                                  ? "border-orange-400 bg-orange-500 text-white shadow-md shadow-orange-100"
+                                  : "border-gray-200 bg-white text-gray-700 hover:border-orange-300 hover:bg-orange-50",
+                              ].join(" ")}
+                            >
+                              <div className="flex items-center justify-between gap-3">
+                                <span className="text-sm font-semibold">{value}</span>
+                                <span
+                                  className={[
+                                    "flex h-5 w-5 items-center justify-center rounded-full border text-[11px] font-bold transition-colors",
+                                    selected
+                                      ? "border-white/70 bg-white text-orange-600"
+                                      : "border-gray-300 text-transparent group-hover:border-orange-300",
+                                  ].join(" ")}
+                                >
+                                  ✓
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                        </div>
+
+                        {q.photo_required && (
+                          <div className="mt-5 rounded-xl border border-gray-200 bg-white p-4">
+                            <div className="mb-2 flex items-center justify-between gap-3">
+                              <label className="text-sm font-semibold text-gray-800">Photo URL</label>
+                              <span className="text-xs text-gray-400">Required evidence</span>
+                            </div>
                           <input
                             type="text"
                             value={answerRow.photo_url || ""}
                             onChange={(e) =>
                               handleChecklistAnswerChange(q.id, "photo_url", e.target.value)
                             }
-                            className="mt-1 w-full rounded-lg border p-2"
+                            className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm outline-none transition focus:border-orange-400 focus:bg-white"
                             placeholder="Enter photo URL"
                           />
-                        </div>
-                      )}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   );
                 })}

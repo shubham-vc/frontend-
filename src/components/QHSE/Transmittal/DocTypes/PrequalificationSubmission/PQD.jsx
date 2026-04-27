@@ -1,13 +1,13 @@
 import { useRef } from "react";
 import { FileCheck, Plus, Trash2, Upload } from "lucide-react";
-import { capitalCase } from "../stringCase";
+import { capitalCase } from "../../stringCase";
 import {
   PQD_CHECKLIST_DEFINITIONS,
   PQD_ROW_STATUS_OPTIONS,
   createPqdAdditionalRow,
   getPqdChecklistTypeLabel,
   getPqdRowFiles,
-} from "../pqdChecklists";
+} from "../../pqdChecklists";
 
 const fieldInputCls =
   "w-full h-9 text-xs rounded-md border border-gray-200 bg-white px-2 py-1 text-gray-900 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary";

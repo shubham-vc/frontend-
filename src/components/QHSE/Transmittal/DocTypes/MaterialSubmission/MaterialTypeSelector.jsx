@@ -1,5 +1,5 @@
 import { Package, Layers } from "lucide-react";
-import { capitalCase } from "./stringCase";
+import { capitalCase } from "../../stringCase";
 
 export default function MaterialTypeSelector({ selected, onSelect, showTitle = true }) {
   const options = [

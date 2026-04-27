@@ -798,6 +798,39 @@ export const createSafetyChecklist = (payload) =>
     headers: { "Content-Type": "application/json" },
   });
 
+// export const submitSafetyChecklist = (id, payload = {}) =>
+//   NEWchecklistInstance.post(`/safety/checklists/${id}/submit/`, payload, {
+//     params: {
+//       org_id: resolveOrgId(),
+//     },
+//     headers:
+//       payload instanceof FormData
+//         ? { "Content-Type": "multipart/form-data" }
+//         : { "Content-Type": "application/json" },
+//   });
+
+// export const approveSafetyChecklist = (id, payload = {}) =>
+//   NEWchecklistInstance.post(`/safety/checklists/${id}/approve/`, payload, {
+//     params: {
+//       org_id: resolveOrgId(),
+//     },
+//     headers:
+//       payload instanceof FormData
+//         ? { "Content-Type": "multipart/form-data" }
+//         : { "Content-Type": "application/json" },
+//   });
+
+// export const rejectSafetyChecklist = (id, payload) =>
+//   NEWchecklistInstance.post(`/safety/checklists/${id}/reject/`, payload, {
+//     params: {
+//       org_id: resolveOrgId(),
+//     },
+//     headers: payload instanceof FormData
+//       ? { "Content-Type": "multipart/form-data" }
+//       : { "Content-Type": "application/json" },
+//   });
+
+
 export const submitSafetyChecklist = (id, payload = {}) =>
   NEWchecklistInstance.post(`/safety/checklists/${id}/submit/`, payload, {
     params: {
@@ -805,7 +838,7 @@ export const submitSafetyChecklist = (id, payload = {}) =>
     },
     headers:
       payload instanceof FormData
-        ? { "Content-Type": "multipart/form-data" }
+        ? undefined
         : { "Content-Type": "application/json" },
   });
 
@@ -816,17 +849,21 @@ export const approveSafetyChecklist = (id, payload = {}) =>
     },
     headers:
       payload instanceof FormData
-        ? { "Content-Type": "multipart/form-data" }
+        ? undefined
         : { "Content-Type": "application/json" },
   });
 
-export const rejectSafetyChecklist = (id, payload) =>
+export const rejectSafetyChecklist = (id, payload = {}) =>
   NEWchecklistInstance.post(`/safety/checklists/${id}/reject/`, payload, {
     params: {
       org_id: resolveOrgId(),
     },
-    headers: { "Content-Type": "application/json" },
+    headers:
+      payload instanceof FormData
+        ? undefined
+        : { "Content-Type": "application/json" },
   });
+
 
 export const downloadSafetyReport = (id, params = {}) =>
   NEWchecklistInstance.get(`/safety/checklists/${id}/report/`, {
@@ -836,7 +873,7 @@ export const downloadSafetyReport = (id, params = {}) =>
     responseType: "blob",
   });
 
-  
+
 // ---- Permit To Work (PTW) ----
 
 // Templates
@@ -903,6 +940,42 @@ export const getPermitWorkflowLogs = (id) =>
   NEWchecklistInstance.get(`/permits/${id}/workflow-logs/`, {
     headers: { "Content-Type": "application/json" },
   });
+
+export const listPermitLogs = async (params = {}) => {
+  const permitsRes = await listPermits(params);
+  const permits = Array.isArray(permitsRes?.data)
+    ? permitsRes.data
+    : permitsRes?.data?.results || [];
+
+  const logResponses = await Promise.all(
+    permits.map(async (permit) => {
+      try {
+        const res = await getPermitWorkflowLogs(permit.id);
+        const logs = Array.isArray(res?.data) ? res.data : res?.data?.results || [];
+        return logs.map((log) => ({
+          ...log,
+          permit_id: log?.permit_id ?? permit.id,
+          current_stage: log?.current_stage ?? permit.current_stage ?? "",
+          current_status: log?.current_status ?? permit.current_status ?? "",
+        }));
+      } catch {
+        return [];
+      }
+    })
+  );
+
+  return {
+    data: logResponses.flat().sort((a, b) => {
+      const aTime = new Date(
+        a?.performed_at || a?.created_at || a?.timestamp || 0
+      ).getTime();
+      const bTime = new Date(
+        b?.performed_at || b?.created_at || b?.timestamp || 0
+      ).getTime();
+      return bTime - aTime;
+    }),
+  };
+};
 
 export const getUsersByOrganizationId = async (id) =>
   organnizationInstance.get(`/user-orgnizationn-info/${id}`, {
@@ -1494,15 +1567,40 @@ export const resolveActiveProjectId = () => {
   return Number(ls) || null;
 };
 
-export const resolveOrgId = () => {
+const __getUserDataFromStorage = () => {
   try {
     const raw = localStorage.getItem("USER_DATA");
     if (!raw || raw === "undefined") return null;
-    const data = JSON.parse(raw);
-    return data?.org ?? data?.organization_id ?? data?.org_id ?? null;
+    return JSON.parse(raw);
   } catch {
     return null;
   }
+};
+
+export const resolveCurrentUserDisplayName = () => {
+  const data = __getUserDataFromStorage();
+  if (!data) return "";
+
+  const fullName = [data?.first_name, data?.last_name]
+    .filter((part) => String(part || "").trim())
+    .join(" ")
+    .trim();
+
+  return (
+    fullName ||
+    String(
+      data?.full_name ||
+      data?.name ||
+      data?.username ||
+      data?.email ||
+      ""
+    ).trim()
+  );
+};
+
+export const resolveOrgId = () => {
+  const data = __getUserDataFromStorage();
+  return data?.org ?? data?.organization_id ?? data?.org_id ?? null;
 };
 
 
@@ -2767,20 +2865,58 @@ export const getSafetyObservationById = (id) =>
 
 // ************************************************** DMS **************************************************
 // Base path: axiosInstance `/dms/...` (user service). Sub-sections below: core folders/files, manpower, QC assets.
-export const getRootFolders = async () =>
-  axiosInstance.get("/dms/folders/", {
-    headers: { "Content-Type": "application/json" },
-  });
+const normalizeDmsFolderOwnerNames = (node) => {
+  if (!node || typeof node !== "object") return node;
+  const next = { ...node };
+  if (next.created_by != null) {
+    next.created_by = String(next.created_by);
+  }
+  if (Array.isArray(next.children)) {
+    next.children = next.children.map(normalizeDmsFolderOwnerNames);
+  }
+  return next;
+};
 
-export const getFolderDetail = async (folderId) =>
-  axiosInstance.get(`/dms/folders/${folderId}/`, {
-    headers: { "Content-Type": "application/json" },
-  });
+const withNormalizedDmsFolders = async (requestPromise, { many = false } = {}) => {
+  const response = await requestPromise;
+  if (many && Array.isArray(response?.data)) {
+    response.data = response.data.map(normalizeDmsFolderOwnerNames);
+  } else if (!many && response?.data && typeof response.data === "object") {
+    response.data = normalizeDmsFolderOwnerNames(response.data);
+  }
+  return response;
+};
+
+export const getRootFolders = async (params = {}) =>
+  withNormalizedDmsFolders(
+    axiosInstance.get("/dms/folders/", {
+      params,
+      headers: { "Content-Type": "application/json" },
+    }),
+    { many: true }
+  );
+
+export const getFolderDetail = async (folderId, params = {}) =>
+  withNormalizedDmsFolders(
+    axiosInstance.get(`/dms/folders/${folderId}/`, {
+      params,
+      headers: { "Content-Type": "application/json" },
+    })
+  );
 
 export const createFolder = async (data) =>
-  axiosInstance.post("/dms/folders/", data, {
-    headers: { "Content-Type": "application/json" },
-  });
+  withNormalizedDmsFolders(
+    axiosInstance.post("/dms/folders/", data, {
+      headers: { "Content-Type": "application/json" },
+    })
+  );
+
+export const updateFolder = async (folderId, data) =>
+  withNormalizedDmsFolders(
+    axiosInstance.patch(`/dms/folders/${folderId}/`, data, {
+      headers: { "Content-Type": "application/json" },
+    })
+  );
 
 export const deleteFolder = async (folderId) =>
   axiosInstance.delete(`/dms/folders/${folderId}/`, {

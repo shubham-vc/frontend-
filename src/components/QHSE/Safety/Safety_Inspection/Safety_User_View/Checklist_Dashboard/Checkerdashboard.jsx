@@ -12,7 +12,7 @@ import {
     Upload,
 } from "lucide-react";
 
-import { fileToBase64, getCurrentUserId } from "../../../../../../utils/UserUtils";
+import { getCurrentUserId } from "../../../../../../utils/UserUtils";
 import { approveSafetyChecklist, getSafetyChecklist, listSafetyChecklists, rejectSafetyChecklist, resolveActiveProjectId } from "../../../../../../api";
 import { showToast } from "../../../../../../utils/toast";
 import SignatureCanvas from "react-signature-canvas";
@@ -43,34 +43,46 @@ const NoPhotoLabel = () => (
     </span>
 );
 
-const PhotoUploadArea = ({ id, previewBase64, onFileChange, label = "Attach photo" }) => (
-    <div className="mt-3">
-        <p className="mb-1.5 text-xs font-medium text-muted-foreground">{label}</p>
-        {previewBase64 ? (
-            <div className="relative inline-block">
-                <img src={previewBase64} alt="Preview" className="h-20 w-20 rounded-lg border border-border object-cover shadow-sm" />
-                <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-green-500 text-white shadow">
-                    <Check className="h-3 w-3" />
-                </span>
-            </div>
-        ) : (
-            <label
-                htmlFor={`photo-upload-${id}`}
-                className="flex cursor-pointer items-center gap-2 rounded-lg border-2 border-dashed border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:bg-muted/60"
-            >
-                <Upload className="h-4 w-4" />
-                <span>Click to upload or take a photo</span>
-            </label>
-        )}
-        <input
-            id={`photo-upload-${id}`}
-            type="file"
-            accept="image/*"
-            onChange={onFileChange}
-            className="hidden"
-        />
-    </div>
-);
+const PhotoUploadArea = ({ id, previewBase64, onFileChange, label = "Attach photo" }) => {
+    const previewUrl = previewBase64
+        ? typeof previewBase64 === "string"
+            ? previewBase64
+            : URL.createObjectURL(previewBase64)
+        : null;
+
+    return (
+        <div className="mt-3">
+            <p className="mb-1.5 text-xs font-medium text-muted-foreground">{label}</p>
+            {previewUrl ? (
+                <div className="relative inline-block">
+                    <img
+                        src={previewUrl}
+                        alt="Preview"
+                        className="h-20 w-20 rounded-lg border border-border object-cover shadow-sm"
+                    />
+                    <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-green-500 text-white shadow">
+                        <Check className="h-3 w-3" />
+                    </span>
+                </div>
+            ) : (
+                <label
+                    htmlFor={`photo-upload-${id}`}
+                    className="flex cursor-pointer items-center gap-2 rounded-lg border-2 border-dashed border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:bg-muted/60"
+                >
+                    <Upload className="h-4 w-4" />
+                    <span>Click to upload or take a photo</span>
+                </label>
+            )}
+            <input
+                id={`photo-upload-${id}`}
+                type="file"
+                accept="image/*"
+                onChange={onFileChange}
+                className="hidden"
+            />
+        </div>
+    );
+};
 
 const YesNoButtons = ({ value, onChange }) => (
     <div className="flex gap-2">
@@ -317,23 +329,36 @@ export default function CheckerDashboard() {
         setSubmitting(true);
         try {
             if (failIds.length > 0) {
-                const rejections = failIds.map((submissionId) => {
-                    const row = { submission_id: submissionId };
-                    const b64 = reviewerMedia[submissionId];
-                    if (b64) row.reviewer_media_base64 = b64;
-                    return row;
+                const rejections = failIds.map((submissionId) => ({
+                    submission_id: submissionId,
+                    checker_remarks: inspectionRemarks[submissionId] || "",
+                }));
+
+                const formData = new FormData();
+                formData.append("submission_ids", JSON.stringify(failIds));
+                formData.append("rejections", JSON.stringify(rejections));
+
+                rejections.forEach((rej) => {
+                    const file = reviewerMedia[rej.submission_id];
+                    if (file) {
+                        formData.append("reviewer_media", file);
+                    }
                 });
-                await rejectSafetyChecklist(detail.id, { submission_ids: failIds, rejections });
+
+                await rejectSafetyChecklist(detail.id, formData);
                 showToast("Inspection submitted. Fix requests sent to Maker.", "success");
+
             } else {
                 const submissions = allSubs.map((sub) => {
-                    const row = { submission_id: sub.id };
-                    const b64 = reviewerMedia[sub.id];
-                    if (b64) row.reviewer_media_base64 = b64;
-                    row.answer = inspectionAnswers[sub.id] || "yes";
-                    if (inspectionAnswers[sub.id] === "na") {
+                    const row = {
+                        submission_id: sub.id,
+                        answer: inspectionAnswers[sub.id] || "yes",
+                    };
+
+                    if ((inspectionAnswers[sub.id] || "yes") === "na") {
                         row.checker_remarks = (inspectionRemarks[sub.id] || "").trim();
                     }
+
                     return row;
                 });
                 setPendingApprovePayload({ submissions });
@@ -375,25 +400,38 @@ export default function CheckerDashboard() {
         setSubmitting(true);
         try {
             if (rejectIds.length > 0) {
-                const rejections = rejectIds.map((submissionId) => {
-                    const row = { submission_id: submissionId };
-                    const b64 = reviewerMedia[submissionId];
-                    if (b64) row.reviewer_media_base64 = b64;
-                    return row;
+                const rejections = rejectIds.map((submissionId) => ({
+                    submission_id: submissionId,
+                    checker_remarks: verificationRemarks[submissionId] || "",
+                }));
+
+                const formData = new FormData();
+                formData.append("submission_ids", JSON.stringify(rejectIds));
+                formData.append("rejections", JSON.stringify(rejections));
+
+                rejections.forEach((rej) => {
+                    const file = reviewerMedia[rej.submission_id];
+                    if (file) {
+                        formData.append("reviewer_media", file);
+                    }
                 });
-                await rejectSafetyChecklist(detail.id, { submission_ids: rejectIds, rejections });
+
+                await rejectSafetyChecklist(detail.id, formData);
                 showToast("Rejected fixes sent back to Maker.", "success");
             } else {
                 const submissions = subs.map((sub) => {
-                    const row = { submission_id: sub.id };
-                    const b64 = reviewerMedia[sub.id];
-                    if (b64) row.reviewer_media_base64 = b64;
-                    row.answer = verificationAnswers[sub.id] || "yes";
-                    if (verificationAnswers[sub.id] === "na") {
+                    const row = {
+                        submission_id: sub.id,
+                        answer: verificationAnswers[sub.id] || "yes",
+                    };
+
+                    if ((verificationAnswers[sub.id] || "yes") === "na") {
                         row.checker_remarks = (verificationRemarks[sub.id] || "").trim();
                     }
+
                     return row;
                 });
+
                 setPendingApprovePayload({ submissions });
                 setIsSignatureModalOpen(true);
                 return;
@@ -436,6 +474,12 @@ export default function CheckerDashboard() {
         );
         const formData = new FormData();
         formData.append("submissions", JSON.stringify(pendingApprovePayload.submissions || []));
+        (pendingApprovePayload.submissions || []).forEach((sub) => {
+            const file = reviewerMedia[sub.submission_id];
+            if (file) {
+                formData.append("reviewer_media", file);
+            }
+        });
         formData.append("checker_signature", signatureFile);
         setSignatureSubmitting(true);
         try {
@@ -487,7 +531,9 @@ export default function CheckerDashboard() {
 
                                 <div className="space-y-4">
                                     {(detail.items || []).map((item, idx) => {
-                                        const sub = (item.submissions || []).at(-1);
+                                        const sub = (item.submissions || []).find(
+                                            (s) => s && s.status === "pending_checker" && s.checker_id == null
+                                        );
                                         if (!sub) return null;
                                         const val = inspectionAnswers[sub.id];
                                         return (
@@ -535,8 +581,7 @@ export default function CheckerDashboard() {
                                                             const file = e.target.files?.[0];
                                                             if (!file) return;
                                                             try {
-                                                                const base64 = await fileToBase64(file);
-                                                                setReviewerMedia((prev) => ({ ...prev, [sub.id]: base64 }));
+                                                                setReviewerMedia((prev) => ({ ...prev, [sub.id]: file }));
                                                             } catch {
                                                                 showToast("Failed to read image file", "error");
                                                             }
@@ -615,8 +660,9 @@ export default function CheckerDashboard() {
                                                                 const file = e.target.files?.[0];
                                                                 if (!file) return;
                                                                 try {
-                                                                    const base64 = await fileToBase64(file);
-                                                                    setReviewerMedia((prev) => ({ ...prev, [sub.id]: base64 }));
+                                                                    // const base64 = await fileToBase64(file);
+                                                                    // setReviewerMedia((prev) => ({ ...prev, [sub.id]: base64 }));
+                                                                    setReviewerMedia((prev) => ({ ...prev, [sub.id]: file }));
                                                                 } catch {
                                                                     showToast("Failed to read image file", "error");
                                                                 }

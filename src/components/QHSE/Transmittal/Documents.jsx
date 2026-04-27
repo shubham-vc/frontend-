@@ -4,19 +4,20 @@ import { Folder, Plus, X, FileText, ChevronRight, FolderOpen, Clock, Upload as U
 import CreateDocument from "./CreateDocument";
 import MinimumManpowerRegisterTable from "../Resources/MMR/MinimumManpowerRegisterTable";
 import QCAssetsRegisterTable from "../Resources/QcAssets/QCAssetsRegisterTable";
-// import CommunicationMatrixRegisterTable from "../Resources/CommunicationMatrix/CommunicationMatrixRegisterTable";
 import { takePendingAdd } from "./transmittalStorage";
 import toast from "react-hot-toast";
 import {
   getRootFolders,
   getFolderDetail,
   createFolder,
+  updateFolder,
   listDmsDocuments,
   createDmsDocument,
   uploadDmsFile,
   getDmsFile,
   listDmsDrafts,
   getProjectsForCurrentUser,
+  getProjectsByOrgOwnership,
   getSessionOrgId,
   getDmsMinimumManpowerRegister,
   getDmsQcAssetsRegister,
@@ -39,11 +40,107 @@ import PVE from "../PeriodicVendorEvaluation/PVE";
 import RFI from "../RequestForInformation/RFI";
 import ContactDirectory from "../ContactDirectory/ContactDirectory";
 import InternalNCR from "../NCR/InternalNCR";
+import ExternalNCR from "../NCR/ExternalNCR/HSE";
+import ExternalSOR from "../SOR/ExternalSOR";
+import DRR from "../RejectionRegisterAndRepairCost/DRR";
+import PQPRegister from "./DocTypes/ProjectPlan/PQPRegister";
+import MASRegister from "./DocTypes/MaterialSubmission/MASRegister";
+import WMSRegister from "./DocTypes/MethodStatement/WMSRegister";
+import PQDRegister from "./DocTypes/PrequalificationSubmission/PQDRegister";
+import AllDocumentTracker from "../DMS/AllDocumentTracker";
 
 const RESOURCES_ROOT_NAME = "Resources";
 const RESOURCES_DEFAULT_SUBFOLDERS = ["Minimum Manpower", "QC Assets"];
 const CONSTRUCTION_PROGRAMS_ROOT_NAMES = ["Construction Programs", "Construction Programmes"];
+const CONSTRUCTION_PROGRAMS_ROOT_ALIASES = [
+  ...CONSTRUCTION_PROGRAMS_ROOT_NAMES,
+  "Master Construction programs, DPR & WPR, MOM",
+];
 const MOM_SUBFOLDER_NAME = "MOM (Minutes of Meeting)";
+
+
+
+function readLocalJson(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw || raw === "undefined" || raw === "null") return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function cleanStorageValue(value) {
+  if (value === null || value === undefined) return "";
+  const text = String(value).trim();
+  if (!text || ["null", "undefined", "none"].includes(text.toLowerCase())) {
+    return "";
+  }
+  return text;
+}
+
+function normalizeFolderCategory(value, fallback = "greenfield") {
+  const v = cleanStorageValue(value).toLowerCase();
+
+  if (["both", "greenfield", "brownfield"].includes(v)) {
+    return v;
+  }
+
+  return fallback;
+}
+
+function resolveDmsOrgIdFromStorage() {
+  const user = readLocalJson("USER_DATA") || readLocalJson("userData");
+
+  return cleanStorageValue(
+    user?.org ||
+    user?.organization_id ||
+    user?.org_id ||
+    localStorage.getItem("ORG_ID") ||
+    localStorage.getItem("ACTIVE_ORG_ID")
+  );
+}
+
+function normalizeProjectOption(project) {
+  const id = cleanStorageValue(project?.id || project?.project_id);
+  if (!id) return null;
+
+  return {
+    id,
+    name:
+      project?.name ||
+      project?.project_name ||
+      project?.project?.name ||
+      `Project ${id}`,
+    projectCategory: normalizeFolderCategory(
+      project?.project_category ||
+      project?.projectCategory ||
+      project?.category,
+      "greenfield"
+    ),
+  };
+}
+
+function resolveDmsProjectIdFromStorage() {
+  const user = readLocalJson("USER_DATA") || readLocalJson("userData");
+
+  return cleanStorageValue(
+    localStorage.getItem("ACTIVE_PROJECT_ID") ||
+    localStorage.getItem("PROJECT_ID") ||
+    localStorage.getItem("SELECTED_PROJECT_ID") ||
+    user?.project_id ||
+    user?.project?.id
+  );
+}
+
+function resolveDmsProjectCategoryFromStorage() {
+  return cleanStorageValue(
+    localStorage.getItem("ACTIVE_PROJECT_CATEGORY") ||
+    localStorage.getItem("PROJECT_CATEGORY")
+  );
+}
+
+
 
 function newRegisterClientKey(prefix) {
   const uuid = window.crypto?.randomUUID?.();
@@ -101,21 +198,50 @@ function emptyQcCustomRow() {
 let resourcesFolderEnsurePromise = null;
 let constructionProgramsFolderEnsurePromise = null;
 
-async function ensureDefaultResourcesFolders(handleApiError) {
+async function ensureDefaultResourcesFolders(handleApiError, dmsScope = {}) {
+  if (!dmsScope.org_id || !dmsScope.project_id) return;
+
+  const activeCategory = String(dmsScope.project_category || "").toLowerCase();
+
+  // Resources folder is Greenfield-only.
+  // Brownfield project me Resources auto-create nahi hoga.
+  if (activeCategory !== "greenfield") return;
+
   if (resourcesFolderEnsurePromise) return resourcesFolderEnsurePromise;
 
   resourcesFolderEnsurePromise = (async () => {
     try {
-      const rootsRes = await getRootFolders();
+      const greenfieldScope = {
+        org_id: dmsScope.org_id,
+        project_id: dmsScope.project_id,
+        project_category: "greenfield",
+      };
+
+      const rootsRes = await getRootFolders(greenfieldScope);
       const roots = Array.isArray(rootsRes.data) ? rootsRes.data : [];
+
       const byName = (list, name) =>
-        list.find((item) => String(item?.name || "").toLowerCase() === String(name).toLowerCase());
+        list.find(
+          (item) =>
+            String(item?.name || "").toLowerCase() ===
+            String(name).toLowerCase()
+        );
 
       let resourcesNode = byName(roots, RESOURCES_ROOT_NAME);
 
       if (!resourcesNode?.id) {
-        await createFolder({ name: RESOURCES_ROOT_NAME, parent: null, folder_kind: "generic" });
-        const again = await getRootFolders();
+        await createFolder({
+          org_id: dmsScope.org_id,
+          project_id: dmsScope.project_id,
+          project_category: "greenfield",
+          name: RESOURCES_ROOT_NAME,
+          parent: null,
+          sequence_no: 1,
+          folder_kind: "generic",
+          can_upload_files: false,
+        });
+
+        const again = await getRootFolders(greenfieldScope);
         const roots2 = Array.isArray(again.data) ? again.data : [];
         resourcesNode = byName(roots2, RESOURCES_ROOT_NAME);
       }
@@ -123,19 +249,30 @@ async function ensureDefaultResourcesFolders(handleApiError) {
       const rid = resourcesNode?.id;
       if (rid == null) return;
 
-      const detailRes = await getFolderDetail(rid);
+      const detailRes = await getFolderDetail(rid, greenfieldScope);
       const detail = detailRes?.data;
       const children = Array.isArray(detail?.children) ? detail.children : [];
-      const have = new Set(children.map((c) => String(c?.name || "").toLowerCase()));
 
-      for (const sub of RESOURCES_DEFAULT_SUBFOLDERS) {
+      const have = new Set(
+        children.map((c) => String(c?.name || "").toLowerCase())
+      );
+
+      for (const [index, sub] of RESOURCES_DEFAULT_SUBFOLDERS.entries()) {
         const subKey = sub.toLowerCase();
+
         if (!have.has(subKey)) {
           await createFolder({
+            org_id: dmsScope.org_id,
+            project_id: dmsScope.project_id,
+            project_category: "greenfield",
             name: sub,
             parent: rid,
-            folder_kind: subKey === "minimum manpower" ? "minimum_manpower" : "qc_assets",
+            sequence_no: index + 1,
+            folder_kind:
+              subKey === "minimum manpower" ? "minimum_manpower" : "qc_assets",
+            can_upload_files: false,
           });
+
           have.add(subKey);
         }
       }
@@ -149,12 +286,14 @@ async function ensureDefaultResourcesFolders(handleApiError) {
   return resourcesFolderEnsurePromise;
 }
 
-async function ensureDefaultConstructionProgramsFolders(handleApiError) {
+async function ensureDefaultConstructionProgramsFolders(handleApiError, dmsScope = {}) {
+  if (!dmsScope.org_id || !dmsScope.project_id) return;
+
   if (constructionProgramsFolderEnsurePromise) return constructionProgramsFolderEnsurePromise;
 
   constructionProgramsFolderEnsurePromise = (async () => {
     try {
-      const rootsRes = await getRootFolders();
+      const rootsRes = await getRootFolders(dmsScope);
       const roots = Array.isArray(rootsRes.data) ? rootsRes.data : [];
       const byNameLoose = (list, name) =>
         list.find((item) => String(item?.name || "").toLowerCase() === String(name).toLowerCase());
@@ -166,7 +305,7 @@ async function ensureDefaultConstructionProgramsFolders(handleApiError) {
       }
       if (!cpNode?.id) return;
 
-      const detailRes = await getFolderDetail(cpNode.id);
+      const detailRes = await getFolderDetail(cpNode.id, dmsScope);
       const detail = detailRes?.data;
       const children = Array.isArray(detail?.children) ? detail.children : [];
       const have = new Set(
@@ -175,8 +314,10 @@ async function ensureDefaultConstructionProgramsFolders(handleApiError) {
       const momKey = MOM_SUBFOLDER_NAME.toLowerCase();
       if (!have.has(momKey)) {
         await createFolder({
+          ...dmsScope,
           name: MOM_SUBFOLDER_NAME,
           parent: cpNode.id,
+          sequence_no: 1,
           folder_kind: "generic",
           can_upload_files: false,
         });
@@ -202,6 +343,11 @@ function isLikelyMomFolderName(name) {
   return n.includes("mom") && n.includes("minute");
 }
 
+function includesAnyFolderName(value, candidates) {
+  const normalized = normalizeDmsFolderTitle(value);
+  return candidates.some((candidate) => normalized === normalizeDmsFolderTitle(candidate));
+}
+
 /**
  * Registers & Box Files: `folder_kind === box_file_register`, or name match ("Registers Box Files",
  * "Registers & Box Files", …). Name match also covers folders wrongly saved as `minimum_manpower`.
@@ -217,6 +363,46 @@ function isRegistersBoxFilesFolderNode(folder) {
   return hasRegister && hasBox && hasFileWord;
 }
 
+function compareFoldersBySequenceAndName(a, b) {
+  const seqA = Number.isFinite(Number(a?.sequenceNo)) ? Number(a.sequenceNo) : 0;
+  const seqB = Number.isFinite(Number(b?.sequenceNo)) ? Number(b.sequenceNo) : 0;
+  if (seqA !== seqB) return seqA - seqB;
+  return String(a?.name || "").localeCompare(String(b?.name || ""), undefined, {
+    sensitivity: "base",
+  });
+}
+
+function hasAdminFolderEditAccess() {
+  const roleRaw = localStorage.getItem("ROLE") || "";
+  if (String(roleRaw).trim().toLowerCase() === "admin") return true;
+
+  try {
+    const userData = JSON.parse(localStorage.getItem("userData") || "null");
+    const roles = new Set();
+    if (userData?.role) roles.add(String(userData.role).trim().toLowerCase());
+    if (Array.isArray(userData?.roles)) {
+      userData.roles.forEach((r) => {
+        const roleStr = typeof r === "string" ? r : r?.role || r?.name;
+        if (roleStr) roles.add(String(roleStr).trim().toLowerCase());
+      });
+    }
+    if (Array.isArray(userData?.accesses)) {
+      userData.accesses.forEach((a) => {
+        if (a?.role) roles.add(String(a.role).trim().toLowerCase());
+        if (Array.isArray(a?.roles)) {
+          a.roles.forEach((r) => {
+            const roleStr = typeof r === "string" ? r : r?.role || r?.name;
+            if (roleStr) roles.add(String(roleStr).trim().toLowerCase());
+          });
+        }
+      });
+    }
+    return roles.has("admin");
+  } catch {
+    return false;
+  }
+}
+
 function DocumentManager() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -226,14 +412,39 @@ function DocumentManager() {
   const [rootFolders, setRootFolders] = useState([]);
   const [folderMap, setFolderMap] = useState({});
   const [currentFolderDetail, setCurrentFolderDetail] = useState(null);
+  const [folderProjectCategory, setFolderProjectCategory] = useState("both"); //For Fields
   const [unfiled, setUnfiled] = useState([]);
   const [drafts, setDrafts] = useState([]);
   const [showModal, setShowModal] = useState(false);
+  const [editingFolderId, setEditingFolderId] = useState(null);
   const [folderName, setFolderName] = useState("");
+  const [folderSequenceNo, setFolderSequenceNo] = useState(0);
   const [folderKind, setFolderKind] = useState("generic");
   const [folderUploadEnabled, setFolderUploadEnabled] = useState(false);
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState("");
+  const dmsOrgId = useMemo(() => resolveDmsOrgIdFromStorage(), []);
+
+  const [dmsProjects, setDmsProjects] = useState([]);
+  const [activeDmsProjectId, setActiveDmsProjectId] = useState(
+    cleanStorageValue(localStorage.getItem("ACTIVE_PROJECT_ID"))
+  );
+  const [activeDmsProjectCategory, setActiveDmsProjectCategory] = useState(
+    cleanStorageValue(localStorage.getItem("ACTIVE_PROJECT_CATEGORY")) || "greenfield"
+  );
+
+  const dmsScope = useMemo(() => {
+    const scope = {};
+
+    if (dmsOrgId) scope.org_id = String(dmsOrgId);
+    if (activeDmsProjectId) scope.project_id = String(activeDmsProjectId);
+    if (activeDmsProjectCategory) {
+      scope.project_category = String(activeDmsProjectCategory).toLowerCase();
+    }
+
+    return scope;
+  }, [dmsOrgId, activeDmsProjectId, activeDmsProjectCategory]);
+
   const [manpowerProjectId, setManpowerProjectId] = useState("");
   const [manpowerScope, setManpowerScope] = useState("Civil");
   const [manpowerRows, setManpowerRows] = useState([]);
@@ -252,13 +463,18 @@ function DocumentManager() {
   const [escalationLoading, setEscalationLoading] = useState(false);
   const [escalationProjectName, setEscalationProjectName] = useState("");
 
+
+
   useEffect(() => {
     if (!showModal) {
+      setEditingFolderId(null);
       setFolderName("");
+      setFolderSequenceNo(0);
       setFolderKind("generic");
+      setFolderProjectCategory(activeDmsProjectCategory || "greenfield");
       setFolderUploadEnabled(false);
     }
-  }, [showModal]);
+  }, [showModal, activeDmsProjectCategory]);
 
   const handleApiError = useCallback((err, action) => {
     const status = err?.response?.status;
@@ -269,6 +485,88 @@ function DocumentManager() {
     setApiError(msg);
     console.error(`[DMS] ${action} failed`, err);
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadDmsProjects() {
+      try {
+        setApiError("");
+
+        if (!dmsOrgId) {
+          setDmsProjects([]);
+          setApiError("Organization not found for current user.");
+          return;
+        }
+
+        const role = String(localStorage.getItem("ROLE") || "").trim().toLowerCase();
+
+        let res;
+
+        // Admin/org-admin: show all projects of current organization
+        if (role === "admin" || role === "org admin" || role === "organization admin") {
+          res = await getProjectsByOrgOwnership(dmsOrgId);
+        } else {
+          res = await getProjectsForCurrentUser();
+        }
+
+        const rawProjects = Array.isArray(res?.data)
+          ? res.data
+          : res?.data?.results || res?.data?.projects || [];
+
+        const options = rawProjects
+          .map(normalizeProjectOption)
+          .filter(Boolean);
+
+        if (cancelled) return;
+
+        setDmsProjects(options);
+
+        const storedProjectId = cleanStorageValue(localStorage.getItem("ACTIVE_PROJECT_ID"));
+        const storedProject = options.find((p) => String(p.id) === String(storedProjectId));
+
+        // If stored project is valid, keep it
+        if (storedProject) {
+          setActiveDmsProjectId(storedProject.id);
+          setActiveDmsProjectCategory(storedProject.projectCategory || "greenfield");
+          localStorage.setItem("ACTIVE_PROJECT_ID", String(storedProject.id));
+          localStorage.setItem(
+            "ACTIVE_PROJECT_CATEGORY",
+            String(storedProject.projectCategory || "greenfield")
+          );
+          return;
+        }
+
+        // Auto-select first project so admin does not get stuck on blank project
+        if (options.length > 0) {
+          const first = options[0];
+          setActiveDmsProjectId(first.id);
+          setActiveDmsProjectCategory(first.projectCategory || "greenfield");
+          localStorage.setItem("ACTIVE_PROJECT_ID", String(first.id));
+          localStorage.setItem(
+            "ACTIVE_PROJECT_CATEGORY",
+            String(first.projectCategory || "greenfield")
+          );
+        } else {
+          setActiveDmsProjectId("");
+          setActiveDmsProjectCategory("greenfield");
+          localStorage.removeItem("ACTIVE_PROJECT_ID");
+          localStorage.removeItem("ACTIVE_PROJECT_CATEGORY");
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setDmsProjects([]);
+          handleApiError(err, "load projects for DMS");
+        }
+      }
+    }
+
+    loadDmsProjects();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [dmsOrgId, handleApiError]);
 
   useEffect(() => {
     const pending = takePendingAdd();
@@ -294,8 +592,24 @@ function DocumentManager() {
       id: node.id,
       name: node.name,
       parentId: node.parent ?? null,
+      sequenceNo:
+        node.sequence_no != null && Number.isFinite(Number(node.sequence_no))
+          ? Number(node.sequence_no)
+          : node.sequenceNo != null && Number.isFinite(Number(node.sequenceNo))
+            ? Number(node.sequenceNo)
+            : 0,
       folderKind: node.folder_kind != null ? String(node.folder_kind) : node.folderKind ?? "",
+      projectCategory:
+        node.project_category != null
+          ? String(node.project_category)
+          : node.projectCategory ?? "both",
       canUploadFiles: Boolean(node.can_upload_files),
+      createdBy:
+        node.created_by != null ? String(node.created_by) : node.createdBy != null ? String(node.createdBy) : "",
+      size:
+        node.size != null && Number.isFinite(Number(node.size))
+          ? Number(node.size)
+          : 0,
       documents: Array.isArray(node.documents) ? node.documents : [],
       files: Array.isArray(node.files) ? node.files : [],
       children: Array.isArray(node.children) ? node.children : [],
@@ -321,11 +635,29 @@ function DocumentManager() {
   const loadRootData = useCallback(async () => {
     setLoading(true);
     try {
-      setApiError("");
-      await ensureDefaultResourcesFolders(handleApiError);
-      await ensureDefaultConstructionProgramsFolders(handleApiError);
+      if (!dmsScope.org_id) {
+        setRootFolders([]);
+        setFolderMap({});
+        setUnfiled([]);
+        setDrafts([]);
+        setApiError("Organization not found for current user.");
+        return;
+      }
+
+      if (!dmsScope.project_id) {
+        setRootFolders([]);
+        setFolderMap({});
+        setUnfiled([]);
+        setDrafts([]);
+        setApiError("");
+        return;
+      }
+
+      await ensureDefaultResourcesFolders(handleApiError, dmsScope);
+      await ensureDefaultConstructionProgramsFolders(handleApiError, dmsScope);
+
       const [rootsRes, docsRes, draftsRes] = await Promise.all([
-        getRootFolders(),
+        getRootFolders(dmsScope),
         listDmsDocuments(),
         listDmsDrafts(),
       ]);
@@ -351,7 +683,7 @@ function DocumentManager() {
     } finally {
       setLoading(false);
     }
-  }, [handleApiError, hydrateFolderMapFromTree, normalizeFolderNode]);
+  }, [handleApiError, hydrateFolderMapFromTree, normalizeFolderNode, dmsScope]);
 
   const loadFolderDetailData = useCallback(
     async (fid) => {
@@ -361,7 +693,7 @@ function DocumentManager() {
       }
       try {
         setApiError("");
-        const res = await getFolderDetail(fid);
+        const res = await getFolderDetail(fid, dmsScope);
         const detail = normalizeFolderNode(res.data);
         setCurrentFolderDetail(detail);
         setFolderMap((prev) => hydrateFolderMapFromTree([res.data], prev));
@@ -369,7 +701,7 @@ function DocumentManager() {
         handleApiError(err, "load folder detail");
       }
     },
-    [handleApiError, hydrateFolderMapFromTree, normalizeFolderNode]
+    [handleApiError, hydrateFolderMapFromTree, normalizeFolderNode, dmsScope]
   );
 
   useEffect(() => {
@@ -385,6 +717,8 @@ function DocumentManager() {
     [folderId, folderMap, currentFolderDetail]
   );
 
+  const canEditFolders = useMemo(() => hasAdminFolderEditAccess(), []);
+
   const validDrafts = useMemo(() => drafts || [], [drafts]);
 
   const refreshData = useCallback(async () => {
@@ -392,22 +726,73 @@ function DocumentManager() {
     if (folderId) await loadFolderDetailData(folderId);
   }, [folderId, loadFolderDetailData, loadRootData]);
 
-  const handleAddFolder = async () => {
+  const openCreateFolderModal = useCallback(() => {
+    if (!activeDmsProjectId) {
+      toast.error("Please select project first.");
+      return;
+    }
+
+    setEditingFolderId(null);
+    setFolderName("");
+    setFolderSequenceNo(0);
+    setFolderKind("generic");
+    setFolderProjectCategory(activeDmsProjectCategory || "greenfield");
+    setFolderUploadEnabled(false);
+    setShowModal(true);
+  }, [activeDmsProjectId, activeDmsProjectCategory]);
+
+  const openEditFolderModal = useCallback((folder) => {
+    if (!folder) return;
+    setEditingFolderId(folder.id);
+    setFolderName(String(folder.name || ""));
+    setFolderSequenceNo(
+      Number.isFinite(Number(folder.sequenceNo)) ? Math.max(0, Number(folder.sequenceNo)) : 0
+    );
+    setFolderKind(String(folder.folderKind || "generic"));
+    setFolderProjectCategory(
+      normalizeFolderCategory(folder.projectCategory, "both")
+    );
+    setFolderUploadEnabled(Boolean(folder.canUploadFiles));
+    setShowModal(true);
+  }, []);
+
+  const handleSubmitFolder = async () => {
     if (!folderName.trim()) return;
     try {
       setApiError("");
-      await createFolder({
+      if (!dmsScope.org_id || !dmsScope.project_id) {
+        toast.error("Please select an active project before creating a DMS folder.");
+        return;
+      }
+
+      const folderPayload = {
         name: folderName.trim(),
-        parent: currentFolder ? currentFolder.id : null,
+        sequence_no: Number.isFinite(Number(folderSequenceNo))
+          ? Math.max(0, Number(folderSequenceNo))
+          : 0,
         folder_kind: folderKind,
         can_upload_files: folderUploadEnabled,
-      });
+        project_category: folderProjectCategory,
+      };
+
+      if (editingFolderId) {
+        await updateFolder(editingFolderId, folderPayload);
+        toast.success("Folder updated successfully");
+      } else {
+        await createFolder({
+          ...folderPayload,
+          org_id: dmsScope.org_id,
+          project_id: dmsScope.project_id,
+          parent: currentFolder ? currentFolder.id : null,
+        });
+      }
       setFolderName("");
+      setFolderSequenceNo(0);
       setFolderUploadEnabled(false);
       setShowModal(false);
       await refreshData();
     } catch (err) {
-      handleApiError(err, "create folder");
+      handleApiError(err, editingFolderId ? "update folder" : "create folder");
     }
   };
 
@@ -420,7 +805,10 @@ function DocumentManager() {
   };
 
   const childFolders = useMemo(
-    () => (currentFolder?.children || []).map((c) => normalizeFolderNode(c)),
+    () =>
+      (currentFolder?.children || [])
+        .map((c) => normalizeFolderNode(c))
+        .sort(compareFoldersBySequenceAndName),
     [currentFolder, normalizeFolderNode]
   );
 
@@ -496,9 +884,7 @@ function DocumentManager() {
       if (!cur) break;
       const pn = normalizeDmsFolderTitle(cur.name);
       if (
-        pn === "construction programs" ||
-        pn === "construction programmes" ||
-        CONSTRUCTION_PROGRAMS_ROOT_NAMES.some(
+        CONSTRUCTION_PROGRAMS_ROOT_ALIASES.some(
           (x) => normalizeDmsFolderTitle(x) === pn
         )
       ) {
@@ -559,22 +945,91 @@ function DocumentManager() {
     return curName === "periodic vendor evaluation";
   }, [currentFolder]);
 
+  const isProjectPlanRegisterFolder = useMemo(() => {
+    if (!currentFolder) return false;
+    return includesAnyFolderName(currentFolder.name, ["Project Plans", "Project Plan"]);
+  }, [currentFolder]);
+
+  const isMaterialSubmissionRegisterFolder = useMemo(() => {
+    if (!currentFolder) return false;
+    return includesAnyFolderName(currentFolder.name, [
+      "Material Submission (MAS)",
+      "Material Submission",
+    ]);
+  }, [currentFolder]);
+
+  const isPqdRegisterFolder = useMemo(() => {
+    if (!currentFolder) return false;
+    return includesAnyFolderName(currentFolder.name, [
+      "Prequalification Submission",
+      "Prequalification Submission (PQD)",
+      "Prequalification Document Submission (PQD)",
+      "PQD",
+    ]);
+  }, [currentFolder]);
+
+  const isWmsRegisterFolder = useMemo(() => {
+    if (!currentFolder) return false;
+    return includesAnyFolderName(currentFolder.name, [
+      "Work Method Statement",
+      "Work Method Statements",
+      "Work Method Statements (WMS,ITP Checklist & HIRA)",
+    ]);
+  }, [currentFolder]);
+
+  const isAllDocumentTrackerFolder = useMemo(() => {
+    if (!currentFolder) return false;
+    return includesAnyFolderName(currentFolder.name, [
+      "All Document Tracker - Civil Works",
+    ]);
+  }, [currentFolder]);
+
   const isRequestForInformationFolder = useMemo(() => {
     if (!currentFolder) return false;
-    const curName = normalizeDmsFolderTitle(currentFolder.name);
-    return curName === "request for information";
+    return includesAnyFolderName(currentFolder.name, [
+      "Request for Information",
+      "Request for Information (RFI)",
+    ]);
   }, [currentFolder]);
 
   const isContactDirectoryFolder = useMemo(() => {
     if (!currentFolder) return false;
-    const curName = normalizeDmsFolderTitle(currentFolder.name);
-    return curName === "contact directory";
+    return includesAnyFolderName(currentFolder.name, [
+      "Contact Directory",
+      "Contact Details of All Vendors, Agencies->Project Directory",
+      "Contact Details of All Vendors, Agencies~Project Directory",
+    ]);
   }, [currentFolder]);
 
   const isInternalNcrFolder = useMemo(() => {
     if (!currentFolder) return false;
+    return includesAnyFolderName(currentFolder.name, [
+      "Internal NCR",
+      "Internal NCR Mechanism of Contractor (INC)",
+      "Internal Mechanism of Contractor (INC)",
+    ]);
+  }, [currentFolder]);
+
+  const isExternalNcrFolder = useMemo(() => {
+    if (!currentFolder) return false;
+    return includesAnyFolderName(currentFolder.name, [
+      "External NCR",
+      "External NCR Mechanism (ENC)",
+    ]);
+  }, [currentFolder]);
+
+  const isExternalObservationMechanismFolder = useMemo(() => {
+    if (!currentFolder) return false;
+    return includesAnyFolderName(currentFolder.name, [
+      "External Observation Mechanism",
+      "External Observations Mechanism (SOR)",
+    ]);
+  }, [currentFolder]);
+
+  const isDefectRepairingRequestFolder = useMemo(() => {
+    if (!currentFolder) return false;
     const curName = normalizeDmsFolderTitle(currentFolder.name);
-    return curName === "internal ncr";
+    return curName === "defect repairing request";
   }, [currentFolder]);
 
   useEffect(() => {
@@ -762,12 +1217,14 @@ function DocumentManager() {
   /** Hide duplicate root tiles with the same name (e.g. double “Resources” from race). */
   const dedupedRootFolders = useMemo(() => {
     const seen = new Set();
-    return rootFolders.filter((f) => {
-      const k = String(f.name || "").trim().toLowerCase();
-      if (!k || seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
+    return [...rootFolders]
+      .sort(compareFoldersBySequenceAndName)
+      .filter((f) => {
+        const k = String(f.name || "").trim().toLowerCase();
+        if (!k || seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
   }, [rootFolders]);
 
   const handleUploadToFolder = async (targetFolderId, file) => {
@@ -798,16 +1255,37 @@ function DocumentManager() {
     }
   };
 
-  const createDocumentPath = (draftId, targetFolderId) => {
+  const getPreferredFolderDocType = useCallback((folder) => {
+    if (!folder) return "";
+    if (isProjectPlanRegisterFolder) return "Project Plans";
+    if (isMaterialSubmissionRegisterFolder) return "Material Submittal";
+    if (isPqdRegisterFolder) return "Pre-Qualification";
+    if (isWmsRegisterFolder) return "Method Statement";
+    return "";
+  }, [
+    isMaterialSubmissionRegisterFolder,
+    isPqdRegisterFolder,
+    isProjectPlanRegisterFolder,
+    isWmsRegisterFolder,
+  ]);
+
+  const createDocumentPath = (draftId, targetFolderId, docType) => {
     const base = "/documents/create";
     const params = new URLSearchParams();
     if (targetFolderId) params.set("folder", targetFolderId);
     if (draftId) params.set("id", draftId);
+    if (docType) params.set("docType", docType);
     return params.toString() ? `${base}?${params}` : base;
   };
 
   const handleCreateDocument = () => {
-    navigate(createDocumentPath(null, folderId || undefined));
+    navigate(
+      createDocumentPath(
+        null,
+        folderId || undefined,
+        getPreferredFolderDocType(currentFolder)
+      )
+    );
   };
 
   const handlePrimaryCreateAction = () => {
@@ -828,7 +1306,10 @@ function DocumentManager() {
       isPeriodicVendorEvaluationFolder ||
       isRequestForInformationFolder ||
       isContactDirectoryFolder ||
-      isInternalNcrFolder
+      isInternalNcrFolder ||
+      isExternalNcrFolder ||
+      isExternalObservationMechanismFolder ||
+      isDefectRepairingRequestFolder
     )
       return;
     handleCreateDocument();
@@ -867,11 +1348,70 @@ function DocumentManager() {
     }
   };
 
+  const formatSize = (bytes) => {
+    const numeric = Number(bytes);
+    if (!Number.isFinite(numeric) || numeric <= 0) return "-";
+    if (numeric < 1024) return `${numeric} B`;
+    if (numeric < 1048576) return `${(numeric / 1024).toFixed(1)} KB`;
+    return `${(numeric / 1048576).toFixed(1)} MB`;
+  };
+
+  const formatDate = (value) => {
+    if (!value) return "-";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "-";
+    return date.toLocaleDateString("en-CA");
+  };
+
+  const displayFolderName = (value) => {
+    if (value == null) return "";
+    return String(value);
+  };
+
   return (
     <div className="p-6">
       <div className="flex justify-between items-start mb-6 flex-wrap gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">{capitalCase("document management")}</h1>
+          <h1 className="text-2xl font-semibold text-gray-900">QHSE</h1>
+
+          <div className="mt-3 flex items-center gap-2 flex-wrap">
+            <label className="text-sm font-medium text-gray-700">
+              Project:
+            </label>
+
+            <select
+              value={activeDmsProjectId || ""}
+              onChange={(e) => {
+                const projectId = e.target.value;
+                const selected = dmsProjects.find((p) => String(p.id) === String(projectId));
+
+                setActiveDmsProjectId(projectId);
+                setActiveDmsProjectCategory(selected?.projectCategory || "greenfield");
+
+                if (projectId) {
+                  localStorage.setItem("ACTIVE_PROJECT_ID", String(projectId));
+                  localStorage.setItem(
+                    "ACTIVE_PROJECT_CATEGORY",
+                    String(selected?.projectCategory || "greenfield")
+                  );
+                } else {
+                  localStorage.removeItem("ACTIVE_PROJECT_ID");
+                  localStorage.removeItem("ACTIVE_PROJECT_CATEGORY");
+                }
+
+                setSearchParams({});
+              }}
+              className="border border-gray-300 rounded-lg px-3 py-2 text-sm min-w-[260px] bg-white"
+            >
+              <option value="">Select Project</option>
+              {dmsProjects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name} — {String(project.projectCategory || "greenfield")}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="flex items-center gap-1 mt-2 text-sm text-gray-600 flex-wrap">
             <button type="button" onClick={goRoot} className="hover:text-primary">
               {capitalCase("documents")}
@@ -882,14 +1422,14 @@ function DocumentManager() {
                 <span key={folder.id} className="flex items-center gap-1">
                   <ChevronRight className="w-4 h-4 shrink-0" />
                   {isLast ? (
-                    <span className="font-medium text-gray-900">{safeCapitalCaseName(folder.name)}</span>
+                    <span className="font-medium text-gray-900">{displayFolderName(folder.name)}</span>
                   ) : (
                     <button
                       type="button"
                       onClick={() => openFolder(folder.id)}
                       className="hover:text-primary"
                     >
-                      {safeCapitalCaseName(folder.name)}
+                      {displayFolderName(folder.name)}
                     </button>
                   )}
                 </span>
@@ -900,8 +1440,9 @@ function DocumentManager() {
         <div className="flex gap-2 flex-wrap">
           <button
             type="button"
-            onClick={() => setShowModal(true)}
-            className="flex items-center gap-2 border border-gray-300 bg-white px-4 py-2 rounded-lg hover:bg-gray-50 text-gray-800"
+            onClick={openCreateFolderModal}
+            disabled={!activeDmsProjectId}
+            className="flex items-center gap-2 border border-gray-300 bg-white px-4 py-2 rounded-lg hover:bg-gray-50 text-gray-800 disabled:opacity-50 disabled:pointer-events-none"
           >
             <Folder className="w-4 h-4" />
             <span>{capitalCase("new folder")}</span>
@@ -916,9 +1457,13 @@ function DocumentManager() {
               isWirWorkInspectionRequestFolder ||
               isWirAreaClearanceFormFolder ||
               isPeriodicVendorEvaluationFolder ||
+              isAllDocumentTrackerFolder ||
               isRequestForInformationFolder ||
               isContactDirectoryFolder ||
-              isInternalNcrFolder
+              isInternalNcrFolder ||
+              isExternalNcrFolder ||
+              isExternalObservationMechanismFolder ||
+              isDefectRepairingRequestFolder
             }
             className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none"
           >
@@ -1147,15 +1692,55 @@ function DocumentManager() {
 
           {isPeriodicVendorEvaluationFolder && <PVE />}
 
+          {isProjectPlanRegisterFolder && (
+            <PQPRegister
+              folderName={currentFolder.name}
+              documents={currentFolder.documents || []}
+            />
+          )}
+
+          {isMaterialSubmissionRegisterFolder && (
+            <MASRegister
+              folderName={currentFolder.name}
+              documents={currentFolder.documents || []}
+            />
+          )}
+
+          {isPqdRegisterFolder && (
+            <PQDRegister
+              folderName={currentFolder.name}
+              documents={currentFolder.documents || []}
+            />
+          )}
+
+          {isWmsRegisterFolder && (
+            <WMSRegister
+              folderName={currentFolder.name}
+              documents={currentFolder.documents || []}
+            />
+          )}
+
+          {isAllDocumentTrackerFolder && (
+            <AllDocumentTracker
+              folderName={currentFolder.name}
+              documents={currentFolder.documents || []}
+            />
+          )}
+
           {isRequestForInformationFolder && <RFI />}
 
           {isContactDirectoryFolder && <ContactDirectory />}
 
           {isInternalNcrFolder && <InternalNCR />}
 
+          {isExternalNcrFolder && <ExternalNCR />}
+
+          {isExternalObservationMechanismFolder && <ExternalSOR />}
+
+          {isDefectRepairingRequestFolder && <DRR />}
+
           {/* Subfolders + files/documents as list view */}
           {(() => {
-            // For Resources leaf registers, only show register table (no generic folder list table).
             if (
               isMinimumManpowerFolder ||
               isQcAssetsFolder ||
@@ -1168,9 +1753,17 @@ function DocumentManager() {
               isWirWorkInspectionRequestFolder ||
               isWirAreaClearanceFormFolder ||
               isPeriodicVendorEvaluationFolder ||
+              isProjectPlanRegisterFolder ||
+              isMaterialSubmissionRegisterFolder ||
+              isPqdRegisterFolder ||
+              isWmsRegisterFolder ||
+              isAllDocumentTrackerFolder ||
               isRequestForInformationFolder ||
               isContactDirectoryFolder ||
-              isInternalNcrFolder
+              isInternalNcrFolder ||
+              isExternalNcrFolder ||
+              isExternalObservationMechanismFolder ||
+              isDefectRepairingRequestFolder
             ) {
               return null;
             }
@@ -1188,19 +1781,6 @@ function DocumentManager() {
                 </p>
               );
             }
-
-            const formatSize = (bytes) => {
-              if (bytes == null || bytes === 0) return "—";
-              if (bytes < 1024) return `${bytes} B`;
-              if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
-              return `${(bytes / 1048576).toFixed(1)} MB`;
-            };
-
-            const formatDate = (d) => {
-              if (!d) return "—";
-              const date = new Date(d);
-              return date.toLocaleDateString("en-CA");
-            };
 
             return (
               <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
@@ -1229,48 +1809,57 @@ function DocumentManager() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-gray-200 bg-gray-50/80">
-                      <th className="text-left px-4 py-3 font-medium text-gray-600 w-[45%]">
-                        Name <span className="text-gray-400 text-xs ml-0.5">↑↓</span>
-                      </th>
-                      <th className="text-left px-4 py-3 font-medium text-gray-600 w-[20%]">Created By</th>
-                      <th className="text-left px-4 py-3 font-medium text-gray-600 w-[20%]">
-                        Date <span className="text-gray-400 text-xs ml-0.5">↑↓</span>
-                      </th>
-                      <th className="text-left px-4 py-3 font-medium text-gray-600 w-[15%]">Size</th>
+                      <th className="text-left px-4 py-3 font-medium text-gray-600 w-[10%]">Sr. No.</th>
+                      <th className="text-left px-4 py-3 font-medium text-gray-600 w-[30%]">Name</th>
+                      <th className="text-left px-4 py-3 font-medium text-gray-600 w-[18%]">Created By</th>
+                      <th className="text-left px-4 py-3 font-medium text-gray-600 w-[16%]">Date</th>
+                      <th className="text-left px-4 py-3 font-medium text-gray-600 w-[14%]">Size</th>
+                      {canEditFolders && (
+                        <th className="text-left px-4 py-3 font-medium text-gray-600 w-[12%]">Action</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
-                    {folders.map((folder) => {
-                      const folderFiles = folder.files || [];
-                      const totalSize = folderFiles.reduce(
-                        (sum, f) => sum + (f.size || f.file_size || 0),
-                        0
-                      );
-                      return (
-                        <tr
-                          key={`folder-${folder.id}`}
-                          className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors"
-                          onClick={() => openFolder(folder.id)}
-                        >
-                          <td className="px-4 py-3">
-                            <div className="flex items-center gap-3">
-                              <FolderOpen size={20} className="text-yellow-500 shrink-0" />
-                              <span className="font-medium text-gray-800 truncate" title={safeCapitalCaseName(folder.name)}>
-                                {safeCapitalCaseName(folder.name)}
-                              </span>
-                            </div>
+                    {folders.map((folder) => (
+                      <tr
+                        key={`folder-${folder.id}`}
+                        className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors"
+                        onClick={() => openFolder(folder.id)}
+                      >
+                        <td className="px-4 py-3 text-gray-500">{folder.sequenceNo ?? 0}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-3">
+                            <FolderOpen size={20} className="text-yellow-500 shrink-0" />
+                            <span className="font-medium text-gray-800 truncate" title={displayFolderName(folder.name)}>
+                              {displayFolderName(folder.name)}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-gray-500">{folder.createdBy || "-"}</td>
+                        <td className="px-4 py-3 text-gray-500">{formatDate(folder.createdAt)}</td>
+                        <td className="px-4 py-3 text-gray-500">{formatSize(folder.size)}</td>
+                        {canEditFolders && (
+                          <td className="px-4 py-3 text-gray-500">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditFolderModal(folder);
+                              }}
+                              className="text-primary hover:text-primary/80 text-sm font-medium"
+                            >
+                              Edit
+                            </button>
                           </td>
-                          <td className="px-4 py-3 text-gray-500">—</td>
-                          <td className="px-4 py-3 text-gray-500">{formatDate(folder.createdAt)}</td>
-                          <td className="px-4 py-3 text-gray-500">{totalSize > 0 ? formatSize(totalSize) : "—"}</td>
-                        </tr>
-                      );
-                    })}
+                        )}
+                      </tr>
+                    ))}
                     {docs.map((doc) => (
                       <tr
                         key={`doc-${doc.id}`}
                         className="border-b border-gray-100 hover:bg-gray-50 transition-colors"
                       >
+                        <td className="px-4 py-3 text-gray-500">-</td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-3">
                             <FileText size={20} className="text-primary shrink-0" />
@@ -1279,9 +1868,10 @@ function DocumentManager() {
                             </span>
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-gray-500">{doc.created_by || "—"}</td>
+                        <td className="px-4 py-3 text-gray-500">{doc.created_by || "-"}</td>
                         <td className="px-4 py-3 text-gray-500">{formatDate(doc.created_at || doc.createdAt)}</td>
                         <td className="px-4 py-3 text-gray-500">{formatSize(doc.size || doc.file_size)}</td>
+                        {canEditFolders && <td className="px-4 py-3 text-gray-500">-</td>}
                       </tr>
                     ))}
                     {files.map((file) => (
@@ -1290,6 +1880,7 @@ function DocumentManager() {
                         className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors"
                         onClick={() => handleOpenFile(currentFolder.id, file)}
                       >
+                        <td className="px-4 py-3 text-gray-500">-</td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-3">
                             <FileText size={20} className="text-gray-500 shrink-0" />
@@ -1298,14 +1889,17 @@ function DocumentManager() {
                             </span>
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-gray-500">{file.uploaded_by || file.created_by || "—"}</td>
-                        <td className="px-4 py-3 text-gray-500">{formatDate(file.created_at || file.createdAt)}</td>
+                        <td className="px-4 py-3 text-gray-500">{file.uploaded_by || file.created_by || "-"}</td>
+                        <td className="px-4 py-3 text-gray-500">
+                          {formatDate(file.uploaded_at || file.created_at || file.createdAt)}
+                        </td>
                         <td className="px-4 py-3 text-gray-500">{formatSize(file.size || file.file_size)}</td>
+                        {canEditFolders && <td className="px-4 py-3 text-gray-500">-</td>}
                       </tr>
                     ))}
                     {folders.length === 0 && docs.length === 0 && files.length === 0 && (
                       <tr>
-                        <td colSpan={4} className="px-4 py-8 text-center text-gray-400">
+                        <td colSpan={canEditFolders ? 6 : 5} className="px-4 py-8 text-center text-gray-400">
                           No items in this folder.
                         </td>
                       </tr>
@@ -1388,10 +1982,8 @@ function DocumentManager() {
                           </div>
                         </td>
                         <td className="px-4 py-3 text-gray-600 truncate">{safeCapitalCaseName(doc.projectName)}</td>
-                        <td className="px-4 py-3 text-gray-500">
-                          {doc.createdAt ? new Date(doc.createdAt).toLocaleDateString("en-CA") : "—"}
-                        </td>
-                        <td className="px-4 py-3 text-gray-500">—</td>
+                        <td className="px-4 py-3 text-gray-500">{formatDate(doc.createdAt)}</td>
+                        <td className="px-4 py-3 text-gray-500">-</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1410,51 +2002,51 @@ function DocumentManager() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-gray-200 bg-gray-50/80">
-                    <th className="text-left px-4 py-3 font-medium text-gray-600 w-[45%]">
-                      Name <span className="text-gray-400 text-xs ml-0.5">↑↓</span>
-                    </th>
-                    <th className="text-left px-4 py-3 font-medium text-gray-600 w-[20%]">Created By</th>
-                    <th className="text-left px-4 py-3 font-medium text-gray-600 w-[20%]">
-                      Date <span className="text-gray-400 text-xs ml-0.5">↑↓</span>
-                    </th>
-                    <th className="text-left px-4 py-3 font-medium text-gray-600 w-[15%]">Size</th>
+                    <th className="text-left px-4 py-3 font-medium text-gray-600 w-[10%]">Sr. No.</th>
+                    <th className="text-left px-4 py-3 font-medium text-gray-600 w-[30%]">Name</th>
+                    <th className="text-left px-4 py-3 font-medium text-gray-600 w-[18%]">Created By</th>
+                    <th className="text-left px-4 py-3 font-medium text-gray-600 w-[16%]">Date</th>
+                    <th className="text-left px-4 py-3 font-medium text-gray-600 w-[14%]">Size</th>
+                    {canEditFolders && (
+                      <th className="text-left px-4 py-3 font-medium text-gray-600 w-[12%]">Action</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
-                  {dedupedRootFolders.map((folder) => {
-                    const folderFiles = folder.files || [];
-                    const totalSize = folderFiles.reduce(
-                      (sum, f) => sum + (f.size || f.file_size || 0),
-                      0
-                    );
-                    const formatSize = (bytes) => {
-                      if (bytes == null || bytes === 0) return "—";
-                      if (bytes < 1024) return `${bytes} B`;
-                      if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
-                      return `${(bytes / 1048576).toFixed(1)} MB`;
-                    };
-                    return (
-                      <tr
-                        key={folder.id}
-                        className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors"
-                        onClick={() => openFolder(folder.id)}
-                      >
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-3">
-                            <FolderOpen size={20} className="text-yellow-500 shrink-0" />
-                            <span className="font-medium text-gray-800 truncate" title={safeCapitalCaseName(folder.name)}>
-                              {safeCapitalCaseName(folder.name)}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-gray-500">—</td>
+                  {dedupedRootFolders.map((folder) => (
+                    <tr
+                      key={folder.id}
+                      className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors"
+                      onClick={() => openFolder(folder.id)}
+                    >
+                      <td className="px-4 py-3 text-gray-500">{folder.sequenceNo ?? 0}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <FolderOpen size={20} className="text-yellow-500 shrink-0" />
+                          <span className="font-medium text-gray-800 truncate" title={displayFolderName(folder.name)}>
+                            {displayFolderName(folder.name)}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-gray-500">{folder.createdBy || "-"}</td>
+                      <td className="px-4 py-3 text-gray-500">{formatDate(folder.createdAt)}</td>
+                      <td className="px-4 py-3 text-gray-500">{formatSize(folder.size)}</td>
+                      {canEditFolders && (
                         <td className="px-4 py-3 text-gray-500">
-                          {folder.createdAt ? new Date(folder.createdAt).toLocaleDateString("en-CA") : "—"}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditFolderModal(folder);
+                            }}
+                            className="text-primary hover:text-primary/80 text-sm font-medium"
+                          >
+                            Edit
+                          </button>
                         </td>
-                        <td className="px-4 py-3 text-gray-500">{totalSize > 0 ? formatSize(totalSize) : "—"}</td>
-                      </tr>
-                    );
-                  })}
+                      )}
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -1466,7 +2058,6 @@ function DocumentManager() {
       )}
       {apiError && <p className="mt-2 text-xs text-rose-600">{apiError}</p>}
 
-      {/* Modals and forms remain unchanged */}
       {showModal && (
         <div className="fixed inset-0 flex items-center justify-center bg-black/40 z-50">
           <div className="bg-white rounded-xl shadow-lg w-[350px] p-6 relative">
@@ -1477,12 +2068,27 @@ function DocumentManager() {
             >
               <X size={20} />
             </button>
-            <h2 className="text-lg font-semibold mb-4">{capitalCase("create new folder")}</h2>
+            <h2 className="text-lg font-semibold mb-4">
+              {capitalCase(editingFolderId ? "edit folder" : "create new folder")}
+            </h2>
             <input
               type="text"
               placeholder={capitalCase("enter folder name")}
               value={folderName}
               onChange={(e) => setFolderName(e.target.value)}
+              className="w-full border border-gray-200 px-3 py-2 rounded mb-4 focus:outline-none focus:ring-2 focus:ring-primary"
+            />
+            <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">
+              {capitalCase("sequence number")}
+            </label>
+            <input
+              type="number"
+              min="0"
+              value={folderSequenceNo}
+              onChange={(e) => {
+                const next = e.target.value;
+                setFolderSequenceNo(next === "" ? 0 : Math.max(0, Number(next)));
+              }}
               className="w-full border border-gray-200 px-3 py-2 rounded mb-4 focus:outline-none focus:ring-2 focus:ring-primary"
             />
             <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">
@@ -1500,6 +2106,21 @@ function DocumentManager() {
               <option value="qc_assets">QC Assets</option>
               <option value="box_file_register">Registers &amp; box files</option>
             </select>
+
+            <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">
+              Project Category
+            </label>
+
+            <select
+              value={folderProjectCategory}
+              onChange={(e) => setFolderProjectCategory(e.target.value)}
+              className="w-full border border-gray-200 px-3 py-2 rounded mb-4 focus:outline-none focus:ring-2 focus:ring-primary bg-white text-sm"
+            >
+              <option value="both">Both</option>
+              <option value="greenfield">Greenfield</option>
+              <option value="brownfield">Brownfield</option>
+            </select>
+
             <label className="mb-4 flex items-center gap-2 text-sm text-gray-700">
               <input
                 type="checkbox"
@@ -1519,10 +2140,10 @@ function DocumentManager() {
               </button>
               <button
                 type="button"
-                onClick={handleAddFolder}
+                onClick={handleSubmitFolder}
                 className="px-4 py-2 rounded bg-primary text-white hover:opacity-90"
               >
-                Create
+                {editingFolderId ? "Save" : "Create"}
               </button>
             </div>
           </div>
@@ -1530,7 +2151,6 @@ function DocumentManager() {
       )}
     </div>
   );
-
 }
 
 export default function Documents() {

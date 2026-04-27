@@ -294,6 +294,7 @@ function SideBarSetup({ overrideNavItems }) {
       { name: "Form Packs", path: "/form-packs" },
       { name: "Project Forms", path: "/project-forms" },
       { name: "Purpose Management", path: "/create-purpose" },
+      { name: "QHSE", path: "/documents" }
     ];
   } else {
     navItems = [

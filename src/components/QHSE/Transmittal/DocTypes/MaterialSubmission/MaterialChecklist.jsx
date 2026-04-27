@@ -6,11 +6,11 @@ import {
   approvedVendorList,
   getChecklistFilesList,
   getFullSystemRowComplianceTables,
-} from "./approvedVendors";
+} from "../../approvedVendors";
 import ComplianceStatement from "./ComplianceStatement";
 import { Upload, Plus, Trash2, FileCheck, X } from "lucide-react";
 import Select from "react-select";
-import { capitalCase, capitalCaseLabel } from "./stringCase";
+import { capitalCase, capitalCaseLabel } from "../../stringCase";
 
 const makeStatusOptions = [
   { value: "approved", label: "Approved Make" },

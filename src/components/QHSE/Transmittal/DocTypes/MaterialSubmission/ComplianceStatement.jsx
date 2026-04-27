@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { Plus, Trash2, Upload, FileCheck, PlusCircle } from "lucide-react";
-import { createComplianceRow } from "./approvedVendors";
-import { capitalCase } from "./stringCase";
+import { createComplianceRow } from "../../approvedVendors";
+import { capitalCase } from "../../stringCase";
 
 const statusOptions = [
   { value: "CP", label: "CP – Comply", color: "text-emerald-700 bg-emerald-50 border-emerald-200" },

@@ -5,8 +5,8 @@ import {
   getPqpRowFiles,
   PQP_DEFAULT_DOCUMENT_NAMES,
   PQP_MIN_ROW_COUNT,
-} from "../approvedVendors";
-import { capitalCase } from "../stringCase";
+} from "../../approvedVendors";
+import { capitalCase } from "../../stringCase";
 
 export default function PQP({ pqpAnnexRows = [], onRowsChange }) {
   const rows = Array.isArray(pqpAnnexRows) && pqpAnnexRows.length > 0 ? pqpAnnexRows : [];

@@ -1,14 +1,17 @@
-import { useState, useRef } from "react";
+import { Fragment, useRef, useState } from "react";
 import {
+  AlertCircle,
+  CalendarClock,
   FileText,
-  MessageCircle,
-  Users,
+  ListChecks,
   Paperclip,
   Plus,
   Save,
   Trash2,
+  Users,
+  X,
 } from "lucide-react";
-import { BulletTextarea } from "../Transmittal/DocTypes/WMS";
+import toast from "react-hot-toast";
 
 export const MOM_MEETING_TYPE_OPTIONS = [
   { value: "kick_off", label: "Kick-Off" },
@@ -17,72 +20,66 @@ export const MOM_MEETING_TYPE_OPTIONS = [
   { value: "safety_committee_meeting", label: "Safety Committee Meeting" },
 ];
 
-const TAG_OPTIONS = ["", "Safety", "Quality", "Schedule", "Commercial", "Design"];
+const PROJECT_OPTIONS = [
+  { value: "proj_alpha", label: "Project Alpha - Tower A" },
+  { value: "proj_beta", label: "Project Beta - Metro Line 3" },
+  { value: "proj_gamma", label: "Project Gamma - Hospital Block" },
+  { value: "proj_delta", label: "Project Delta - Airport Terminal" },
+];
 
-function newId() {
-  return typeof crypto !== "undefined" && crypto.randomUUID
+const PARTIES = ["Client", "PMC", "Contractor"];
+
+const uid = () =>
+  typeof crypto !== "undefined" && crypto.randomUUID
     ? crypto.randomUUID()
-    : `mom-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-}
+    : `id-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-function emptyDiscussionPoint() {
-  return {
-    id: newId(),
-    discussion: "",
-    responsibleType: "internal",
-    responsiblePerson: "",
-    /** Shown when responsibleType is external */
-    responsibleRole: "",
-    continual: false,
-    targetDate: "",
-    tag: "",
-  };
-}
+const initialAttendees = () =>
+  PARTIES.map((party) => ({
+    party,
+    company: "",
+    participants: [{ id: uid(), name: "", position: "" }],
+  }));
 
-function emptyAttendee() {
-  return {
-    id: newId(),
-    attendeeType: "internal",
-    internalName: "",
-    externalName: "",
-    organization: "",
-    role: "",
-    email: "",
-  };
-}
+const newAgendaRow = () => ({
+  id: uid(),
+  agenda: "",
+  actionBy: "",
+  targetDate: "",
+});
 
-function SectionShell({ icon: Icon, title, children }) {
-  return (
-    <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-      <div className="mb-4 flex items-center gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-          <Icon className="h-5 w-5" aria-hidden />
-        </div>
-        <h2 className="text-sm font-bold uppercase tracking-wide text-violet-950">{title}</h2>
-      </div>
-      {children}
-    </div>
-  );
-}
+const newAgendaSection = (title = "New Section") => ({
+  id: uid(),
+  title,
+  rows: [newAgendaRow()],
+});
 
-function FieldLabel({ children, required }) {
-  return (
-    <label className="mb-1.5 block text-xs font-medium text-gray-600">
-      {children}
-      {required ? <span className="text-red-500">*</span> : null}
-    </label>
-  );
-}
+const cardCls = "mb-6 overflow-hidden rounded-xl border border-border bg-card shadow-sm";
+const inputCls =
+  "h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30";
+const selectCls = `${inputCls} appearance-none pr-9`;
+const textareaCls =
+  "w-full min-h-[110px] resize-y rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30";
 
-const inputClass =
-  "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
-const selectClass = inputClass;
+const SectionHeader = ({ icon: Icon, title }) => (
+  <div className="border-b border-border bg-content-bg px-5 py-4">
+    <h2 className="flex items-center gap-3 text-lg font-semibold text-foreground">
+      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        <Icon className="h-5 w-5" />
+      </span>
+      {title}
+    </h2>
+  </div>
+);
 
-/**
- * Minutes of Meeting — create form (JSX). Matches Construction Programs / MOM UI spec.
- * @param {{ value: string, label: string }[]} [vendorOptions] — active vendors from `/vendors/directory/` (values are vendor ids).
- * @param {(payload: object, files: File[]) => void | Promise<void>} [onSave] — files are uploaded after the MOM row is created.
- */
+const Req = () => <span className="ml-0.5 text-red-600">*</span>;
+
+const Caret = () => (
+  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+    ▾
+  </span>
+);
+
 export default function MomForm({
   onCancel,
   onSave,
@@ -90,470 +87,584 @@ export default function MomForm({
   vendorsLoading = false,
   vendorSelectPlaceholder = "Select vendor",
 }) {
-  const [meetingType, setMeetingType] = useState("");
-  const [meetingDate, setMeetingDate] = useState("");
-  const [basicTag, setBasicTag] = useState("");
-
-  const [points, setPoints] = useState([emptyDiscussionPoint()]);
-  const [attendees, setAttendees] = useState([emptyAttendee()]);
-  /** @type {{ id: string, file: File, name: string, size: number }[]} */
-  const [attachmentItems, setAttachmentItems] = useState([]);
+  const today = new Date().toISOString().slice(0, 10);
   const fileInputRef = useRef(null);
 
+  const [meetingType, setMeetingType] = useState("");
+  const [meetingRefNo, setMeetingRefNo] = useState("");
+  const [projectName, setProjectName] = useState("");
+  const [location, setLocation] = useState("");
+  const [venue, setVenue] = useState("");
+  const [date, setDate] = useState(today);
+  const [time, setTime] = useState("");
+  const [attendees, setAttendees] = useState(initialAttendees());
+  const [agendaSections, setAgendaSections] = useState([newAgendaSection("General")]);
+  const [attachmentItems, setAttachmentItems] = useState([]);
   const [error, setError] = useState("");
 
-  const updatePoint = (id, patch) => {
-    setPoints((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  const updateCompany = (party, value) => {
+    setAttendees((prev) =>
+      prev.map((row) => (row.party === party ? { ...row, company: value } : row))
+    );
   };
 
-  const updateAttendee = (id, patch) => {
-    setAttendees((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+  const updateParticipant = (party, participantId, patch) => {
+    setAttendees((prev) =>
+      prev.map((row) =>
+        row.party === party
+          ? {
+              ...row,
+              participants: row.participants.map((participant) =>
+                participant.id === participantId ? { ...participant, ...patch } : participant
+              ),
+            }
+          : row
+      )
+    );
   };
 
-  const removePoint = (id) => {
-    setPoints((prev) => (prev.length <= 1 ? prev : prev.filter((p) => p.id !== id)));
+  const addParticipant = (party) => {
+    setAttendees((prev) =>
+      prev.map((row) =>
+        row.party === party
+          ? {
+              ...row,
+              participants: [...row.participants, { id: uid(), name: "", position: "" }],
+            }
+          : row
+      )
+    );
   };
 
-  const removeAttendee = (id) => {
-    setAttendees((prev) => (prev.length <= 1 ? prev : prev.filter((a) => a.id !== id)));
+  const removeParticipant = (party, participantId) => {
+    setAttendees((prev) =>
+      prev.map((row) =>
+        row.party === party
+          ? {
+              ...row,
+              participants:
+                row.participants.length <= 1
+                  ? row.participants
+                  : row.participants.filter((participant) => participant.id !== participantId),
+            }
+          : row
+      )
+    );
+  };
+
+  const updateSectionTitle = (sectionId, title) => {
+    setAgendaSections((prev) =>
+      prev.map((section) => (section.id === sectionId ? { ...section, title } : section))
+    );
+  };
+
+  const addSection = () => {
+    setAgendaSections((prev) => [...prev, newAgendaSection()]);
+  };
+
+  const removeSection = (sectionId) => {
+    setAgendaSections((prev) =>
+      prev.length <= 1 ? prev : prev.filter((section) => section.id !== sectionId)
+    );
+  };
+
+  const addAgendaRow = (sectionId) => {
+    setAgendaSections((prev) =>
+      prev.map((section) =>
+        section.id === sectionId
+          ? { ...section, rows: [...section.rows, newAgendaRow()] }
+          : section
+      )
+    );
+  };
+
+  const updateAgendaRow = (sectionId, rowId, patch) => {
+    setAgendaSections((prev) =>
+      prev.map((section) =>
+        section.id === sectionId
+          ? {
+              ...section,
+              rows: section.rows.map((row) => (row.id === rowId ? { ...row, ...patch } : row)),
+            }
+          : section
+      )
+    );
+  };
+
+  const removeAgendaRow = (sectionId, rowId) => {
+    setAgendaSections((prev) =>
+      prev.map((section) =>
+        section.id === sectionId
+          ? {
+              ...section,
+              rows: section.rows.length <= 1 ? section.rows : section.rows.filter((row) => row.id !== rowId),
+            }
+          : section
+      )
+    );
   };
 
   const removeAttachmentAt = (index) => {
-    setAttachmentItems((prev) => prev.filter((_, i) => i !== index));
+    setAttachmentItems((prev) => prev.filter((_, currentIndex) => currentIndex !== index));
   };
 
-  const handleSave = () => {
+  const resetAll = () => {
+    if (!window.confirm("Discard all changes?")) return;
+    setMeetingType("");
+    setMeetingRefNo("");
+    setProjectName("");
+    setLocation("");
+    setVenue("");
+    setDate(today);
+    setTime("");
+    setAttendees(initialAttendees());
+    setAgendaSections([newAgendaSection("General")]);
+    setAttachmentItems([]);
     setError("");
-    if (!String(meetingType).trim()) {
-      setError("Type of meeting is required.");
-      return;
-    }
-    if (!String(meetingDate).trim()) {
-      setError("Date of meeting is required.");
-      return;
-    }
-    const payload = {
-      meetingType,
-      meetingDate,
-      basicTag,
-      discussionPoints: points,
-      attendees,
-    };
-    const files = attachmentItems.map((x) => x.file).filter(Boolean);
-    onSave?.(payload, files);
   };
 
-  const onFilesPicked = (e) => {
-    const list = e.target.files;
+  const onFilesPicked = (event) => {
+    const list = event.target.files;
     if (!list?.length) return;
     setAttachmentItems((prev) => [
       ...prev,
-      ...Array.from(list).map((f) => ({
-        id: newId(),
-        file: f,
-        name: f.name,
-        size: f.size,
+      ...Array.from(list).map((file) => ({
+        id: uid(),
+        file,
+        name: file.name,
+        size: file.size,
       })),
     ]);
-    e.target.value = "";
+    event.target.value = "";
+  };
+
+  const buildLegacyDiscussionPoints = () =>
+    agendaSections.flatMap((section) =>
+      section.rows.map((row) => ({
+        id: row.id,
+        discussion: row.agenda,
+        responsibleType: "external",
+        responsiblePerson: row.actionBy,
+        responsibleRole: "",
+        continual: false,
+        targetDate: row.targetDate,
+        tag: section.title,
+        sectionTitle: section.title,
+      }))
+    );
+
+  const buildLegacyAttendees = () =>
+    attendees.flatMap((group) =>
+      group.participants.map((participant) => ({
+        id: participant.id,
+        attendeeType: group.party.toLowerCase(),
+        party: group.party,
+        internalName: participant.name,
+        externalName: participant.name,
+        organization: group.company,
+        role: participant.position,
+        email: "",
+      }))
+    );
+
+  const handleSave = () => {
+    setError("");
+    if (!meetingType) {
+      setError("Type of Meeting is required.");
+      return;
+    }
+    if (!date) {
+      setError("Date of Meeting is required.");
+      return;
+    }
+
+    const payload = {
+      meetingType,
+      meetingRefNo,
+      projectName,
+      location,
+      venue,
+      date,
+      time,
+      agendaSections,
+      meetingDate: date,
+      basicTag: "",
+      discussionPoints: buildLegacyDiscussionPoints(),
+      attendees: buildLegacyAttendees(),
+      attendeeGroups: attendees,
+    };
+
+    console.log("MOM payload:", payload);
+    toast.success("MOM saved successfully");
+    const files = attachmentItems.map((item) => item.file).filter(Boolean);
+    onSave?.(payload, files);
   };
 
   return (
-    <div className="rounded-xl border border-gray-200 bg-gray-50/80 p-4 sm:p-6">
-      <div className="mb-6">
-        <h1 className="text-xl font-bold tracking-tight text-gray-900">NEW MOM</h1>
-        <p className="mt-1 text-sm text-gray-500">Minutes of Meeting</p>
-      </div>
-
-      {error ? (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-          {error}
+    <div className="min-h-screen bg-content-bg py-8">
+      <div className="mx-auto max-w-5xl px-4">
+        <div className="mb-6">
+          <p className="text-xs font-semibold uppercase tracking-widest text-primary">New MOM</p>
+          <h1 className="mt-1 text-3xl font-bold tracking-tight text-foreground">
+            Minutes of Meeting
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Capture meeting details, attendees and agenda points.
+          </p>
         </div>
-      ) : null}
 
-      <div className="space-y-6">
-        <SectionShell icon={FileText} title="Basic details">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <FieldLabel required>Type of meeting</FieldLabel>
-              <select
-                className={selectClass}
-                value={meetingType}
-                onChange={(e) => setMeetingType(e.target.value)}
-              >
-                <option value="">Select type</option>
-                {MOM_MEETING_TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+        {error ? (
+          <div className="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        ) : null}
+
+        <section className={cardCls}>
+          <SectionHeader icon={FileText} title="Meeting Details" />
+          <div className="grid gap-4 p-6 md:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-foreground">
+                Type of Meeting<Req />
+              </label>
+              <div className="relative">
+                <select
+                  value={meetingType}
+                  onChange={(e) => setMeetingType(e.target.value)}
+                  className={selectCls}
+                >
+                  <option value="">Select type</option>
+                  {MOM_MEETING_TYPE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <Caret />
+              </div>
             </div>
-            <div>
-              <FieldLabel required>Date of Meeting</FieldLabel>
+
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-foreground">Meeting Ref. No.</label>
               <input
-                type="date"
-                className={inputClass}
-                value={meetingDate}
-                onChange={(e) => setMeetingDate(e.target.value)}
+                value={meetingRefNo}
+                onChange={(e) => setMeetingRefNo(e.target.value)}
+                placeholder="e.g. MOM-2025-001"
+                className={inputCls}
               />
             </div>
-            <div>
-              <FieldLabel>Tag</FieldLabel>
-              <select
-                className={selectClass}
-                value={basicTag}
-                onChange={(e) => setBasicTag(e.target.value)}
-              >
-                <option value="">Select Tag</option>
-                {TAG_OPTIONS.filter(Boolean).map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
+
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-foreground">Project Name</label>
+              <div className="relative">
+                <select
+                  value={projectName}
+                  onChange={(e) => setProjectName(e.target.value)}
+                  className={selectCls}
+                >
+                  <option value="">Select project</option>
+                  {PROJECT_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <Caret />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-foreground">Location</label>
+              <input
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                placeholder="e.g. Site Office, Mumbai"
+                className={inputCls}
+              />
             </div>
           </div>
-        </SectionShell>
+        </section>
 
-        <SectionShell icon={MessageCircle} title="Points To Discuss">
-          <div className="space-y-4">
-            {points.map((p, pointIndex) => (
-              <div
-                key={p.id}
-                className={`relative rounded-lg border border-gray-200 bg-gray-50/50 p-4 ${points.length > 1 ? "pr-12" : ""
-                  }`}
-              >
-                {points.length > 1 ? (
-                  <button
-                    type="button"
-                    onClick={() => removePoint(p.id)}
-                    className="absolute right-3 top-3 rounded-md p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600"
-                    aria-label="Remove discussion point"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                ) : null}
-                <div className="grid gap-4 lg:grid-cols-12 lg:items-end">
-                  <div className="lg:col-span-12">
-                    {pointIndex === 0 ? (
-                      <FieldLabel>Points To Discuss</FieldLabel>
-                    ) : null}
-                    <BulletTextarea
-                      value={p.discussion}
-                      onChange={(v) => updatePoint(p.id, { discussion: v })}
-                      placeholder={
-                        pointIndex === 0
-                          ? "Enter Discussion"
-                          : "Add another discussion point"
-                      }
-                      rows={pointIndex === 0 ? 6 : 5}
-                      className={`${inputClass} min-h-[100px] resize-y font-sans leading-relaxed`}
-                    />
-                  </div>
-                  <div className="lg:col-span-4">
-                    <span className="mb-2 block text-xs font-medium text-gray-600">
-                      Responsible Person Type
-                    </span>
-                    <div className="flex flex-wrap gap-4">
-                      <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-800">
-                        <input
-                          type="radio"
-                          name={`rt-${p.id}`}
-                          className="h-4 w-4 accent-primary"
-                          checked={p.responsibleType === "internal"}
-                          onChange={() =>
-                            updatePoint(p.id, {
-                              responsibleType: "internal",
-                              responsibleRole: "",
-                            })
-                          }
-                        />
-                        Internal
-                      </label>
-                      <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-800">
-                        <input
-                          type="radio"
-                          name={`rt-${p.id}`}
-                          className="h-4 w-4 accent-primary"
-                          checked={p.responsibleType === "external"}
-                          onChange={() => updatePoint(p.id, { responsibleType: "external" })}
-                        />
-                        External
-                      </label>
-                    </div>
-                  </div>
-                  <div className={p.responsibleType === "external" ? "lg:col-span-3" : "lg:col-span-4"}>
-                    <FieldLabel>Responsible Person</FieldLabel>
-                    {p.responsibleType === "internal" ? (
-                      <select
-                        className={selectClass}
-                        disabled={vendorsLoading}
-                        value={p.responsiblePerson}
-                        onChange={(e) =>
-                          updatePoint(p.id, { responsiblePerson: e.target.value })
-                        }
-                      >
-                        <option value="">{vendorSelectPlaceholder}</option>
-                        {vendorOptions.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
+        <section className={cardCls}>
+          <SectionHeader icon={CalendarClock} title="Schedule" />
+          <div className="grid gap-4 p-6 md:grid-cols-3">
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-foreground">Venue</label>
+              <input
+                value={venue}
+                onChange={(e) => setVenue(e.target.value)}
+                placeholder="e.g. Conference Room B"
+                className={inputCls}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-foreground">
+                Date<Req />
+              </label>
+              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-foreground">Time</label>
+              <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={inputCls} />
+            </div>
+          </div>
+        </section>
+
+        <section className={cardCls}>
+          <SectionHeader icon={Users} title="Attendees" />
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border bg-content-bg">
+                  <th className="w-[140px] px-4 py-3 text-left font-medium text-muted-foreground">Party</th>
+                  <th className="w-[220px] px-4 py-3 text-left font-medium text-muted-foreground">Company</th>
+                  <th className="px-4 py-3 text-left font-medium text-muted-foreground">Participants</th>
+                  <th className="w-[260px] px-4 py-3 text-left font-medium text-muted-foreground">
+                    Position / Designation
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {attendees.map((row) => (
+                  <tr key={row.party} className="align-top">
+                    <td className="border-b border-border px-4 py-4 font-medium text-foreground">{row.party}</td>
+                    <td className="border-b border-border px-4 py-4">
+                      <input
+                        value={row.company}
+                        onChange={(e) => updateCompany(row.party, e.target.value)}
+                        placeholder="Company name"
+                        className={inputCls}
+                      />
+                    </td>
+                    <td className="border-b border-border px-4 py-4">
+                      <div className="space-y-2">
+                        {row.participants.map((participant, index) => (
+                          <div key={participant.id} className="flex items-center gap-2">
+                            <span className="w-5 text-xs text-muted-foreground">{index + 1}.</span>
+                            <input
+                              value={participant.name}
+                              onChange={(e) =>
+                                updateParticipant(row.party, participant.id, { name: e.target.value })
+                              }
+                              placeholder="Participant name"
+                              className={inputCls}
+                            />
+                            <button
+                              type="button"
+                              className="h-8 w-8 shrink-0 rounded-md text-muted-foreground transition hover:bg-content-bg hover:text-red-600"
+                              onClick={() => removeParticipant(row.party, participant.id)}
+                              disabled={row.participants.length <= 1}
+                              aria-label="Remove participant"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
                         ))}
-                      </select>
-                    ) : (
-                      <input
-                        className={inputClass}
-                        placeholder="Enter name"
-                        value={p.responsiblePerson}
-                        onChange={(e) =>
-                          updatePoint(p.id, { responsiblePerson: e.target.value })
-                        }
-                      />
-                    )}
-                  </div>
-                  {p.responsibleType === "external" ? (
-                    <div className="lg:col-span-3">
-                      <FieldLabel>Role</FieldLabel>
-                      <input
-                        className={inputClass}
-                        placeholder="Enter Role"
-                        value={p.responsibleRole ?? ""}
-                        onChange={(e) =>
-                          updatePoint(p.id, { responsibleRole: e.target.value })
-                        }
-                      />
-                    </div>
-                  ) : null}
-                  <div className="flex flex-col gap-3 lg:col-span-4 lg:flex-row lg:items-end">
-                    <label className="flex cursor-pointer items-center gap-2 pb-2 text-sm text-gray-800">
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 rounded border-gray-300 accent-primary"
-                        checked={p.continual}
-                        onChange={(e) => updatePoint(p.id, { continual: e.target.checked })}
-                      />
-                      Continual/In Progress
-                    </label>
-                    <div className="flex-1">
-                      <FieldLabel>Target Date</FieldLabel>
-                      <input
-                        type="date"
-                        className={inputClass}
-                        value={p.targetDate}
-                        onChange={(e) => updatePoint(p.id, { targetDate: e.target.value })}
-                      />
-                    </div>
-                  </div>
-                  <div className="lg:col-span-4">
-                    <FieldLabel>Tag</FieldLabel>
-                    <select
-                      className={selectClass}
-                      value={p.tag}
-                      onChange={(e) => updatePoint(p.id, { tag: e.target.value })}
-                    >
-                      <option value="">Select Tag</option>
-                      {TAG_OPTIONS.filter(Boolean).map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              </div>
-            ))}
-            <button
-              type="button"
-              onClick={() => setPoints((prev) => [...prev, emptyDiscussionPoint()])}
-              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"
-            >
-              <Plus className="h-4 w-4" />
-              Add
-            </button>
-          </div>
-        </SectionShell>
-
-        <SectionShell icon={Users} title="Attendees">
-          <div className="space-y-4">
-            {attendees.map((a) => (
-              <div
-                key={a.id}
-                className={`relative rounded-lg border border-gray-200 bg-gray-50/50 p-4 ${attendees.length > 1 ? "pr-12" : ""
-                  }`}
-              >
-                {attendees.length > 1 ? (
-                  <button
-                    type="button"
-                    onClick={() => removeAttendee(a.id)}
-                    className="absolute right-3 top-3 rounded-md p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600"
-                    aria-label="Remove attendee"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                ) : null}
-                <div className="mb-3">
-                  <span className="mb-2 block text-xs font-medium text-gray-600">
-                    Attendee Type
-                  </span>
-                  <div className="flex flex-wrap gap-4">
-                    <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-800">
-                      <input
-                        type="radio"
-                        name={`at-${a.id}`}
-                        className="h-4 w-4 accent-primary"
-                        checked={a.attendeeType === "internal"}
-                        onChange={() => updateAttendee(a.id, { attendeeType: "internal" })}
-                      />
-                      Internal
-                    </label>
-                    <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-800">
-                      <input
-                        type="radio"
-                        name={`at-${a.id}`}
-                        className="h-4 w-4 accent-primary"
-                        checked={a.attendeeType === "external"}
-                        onChange={() => updateAttendee(a.id, { attendeeType: "external" })}
-                      />
-                      External
-                    </label>
-                  </div>
-                </div>
-                {a.attendeeType === "internal" ? (
-                  <div className="max-w-md">
-                    <FieldLabel>Name</FieldLabel>
-                    <select
-                      className={selectClass}
-                      disabled={vendorsLoading}
-                      value={a.internalName}
-                      onChange={(e) => updateAttendee(a.id, { internalName: e.target.value })}
-                    >
-                      <option value="">{vendorSelectPlaceholder}</option>
-                      {vendorOptions.map((opt) => (
-                        <option key={`${a.id}-${opt.value}`} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ) : (
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <div>
-                      <FieldLabel>Name</FieldLabel>
-                      <input
-                        className={inputClass}
-                        placeholder="Enter Name"
-                        value={a.externalName}
-                        onChange={(e) =>
-                          updateAttendee(a.id, { externalName: e.target.value })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <FieldLabel>Organization</FieldLabel>
-                      <input
-                        className={inputClass}
-                        placeholder="Enter Organization"
-                        value={a.organization}
-                        onChange={(e) =>
-                          updateAttendee(a.id, { organization: e.target.value })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <FieldLabel>Role</FieldLabel>
-                      <input
-                        className={inputClass}
-                        placeholder="Enter Role"
-                        value={a.role}
-                        onChange={(e) => updateAttendee(a.id, { role: e.target.value })}
-                      />
-                    </div>
-                    <div>
-                      <FieldLabel>Email</FieldLabel>
-                      <input
-                        type="email"
-                        className={inputClass}
-                        placeholder="Enter Email"
-                        value={a.email}
-                        onChange={(e) => updateAttendee(a.id, { email: e.target.value })}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            ))}
-            <button
-              type="button"
-              onClick={() => setAttendees((prev) => [...prev, emptyAttendee()])}
-              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"
-            >
-              <Plus className="h-4 w-4" />
-              Add Attendee
-            </button>
-          </div>
-        </SectionShell>
-
-        <SectionShell icon={Paperclip} title="Attachment">
-          <div className="rounded-lg border border-gray-200 bg-gray-50/50 p-4">
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={onFilesPicked}
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50"
-            >
-              <Plus className="h-4 w-4" />
-              Attach file
-            </button>
-            {attachmentItems.length > 0 ? (
-              <ul className="mt-3 space-y-1 text-xs text-gray-600">
-                {attachmentItems.map((f, i) => (
-                  <li
-                    key={f.id}
-                    className="flex items-center justify-between gap-2 rounded-md border border-gray-100 bg-white px-2 py-1.5"
-                  >
-                    <span className="min-w-0 truncate">
-                      {f.name}
-                      {f.size != null ? ` (${Math.round(f.size / 1024)} KB)` : ""}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => removeAttachmentAt(i)}
-                      className="shrink-0 rounded p-1 text-gray-500 hover:bg-red-50 hover:text-red-600"
-                      aria-label={`Remove ${f.name}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </li>
+                        <button
+                          type="button"
+                          onClick={() => addParticipant(row.party)}
+                          className="mt-1 inline-flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-sm font-medium text-foreground transition hover:bg-content-bg"
+                        >
+                          <Plus className="h-4 w-4" />
+                          Add Participant
+                        </button>
+                      </div>
+                    </td>
+                    <td className="border-b border-border px-4 py-4">
+                      <div className="space-y-2">
+                        {row.participants.map((participant) => (
+                          <div key={participant.id} className="flex items-center">
+                            <input
+                              value={participant.position}
+                              onChange={(e) =>
+                                updateParticipant(row.party, participant.id, { position: e.target.value })
+                              }
+                              placeholder="Position / Designation"
+                              className={inputCls}
+                            />
+                          </div>
+                        ))}
+                        <div className="h-10" aria-hidden />
+                      </div>
+                    </td>
+                  </tr>
                 ))}
-              </ul>
-            ) : null}
+              </tbody>
+            </table>
           </div>
-        </SectionShell>
-      </div>
+        </section>
 
-      <div className="mt-8 flex flex-wrap justify-end gap-3 border-t border-gray-200 pt-6">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-800 hover:bg-gray-50"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={handleSave}
-          className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-90"
-        >
-          <Save className="h-4 w-4" />
-          Save MOM
-        </button>
+        <section className={cardCls}>
+          <SectionHeader icon={ListChecks} title="Agenda" />
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border bg-content-bg">
+                  <th className="w-[80px] px-4 py-3 text-left font-medium text-muted-foreground">Sr. No.</th>
+                  <th className="px-4 py-3 text-left font-medium text-muted-foreground">Agenda Point</th>
+                  <th className="w-[200px] px-4 py-3 text-left font-medium text-muted-foreground">Action By</th>
+                  <th className="w-[180px] px-4 py-3 text-left font-medium text-muted-foreground">Target Date</th>
+                  <th className="w-[100px] px-4 py-3 text-left font-medium text-muted-foreground" />
+                </tr>
+              </thead>
+              <tbody>
+                {agendaSections.map((section) => (
+                  <Fragment key={section.id}>
+                    <tr className="bg-primary/5">
+                      <td colSpan={5} className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <span className="text-xs font-semibold uppercase tracking-wider text-primary">
+                            Section
+                          </span>
+                          <input
+                            value={section.title}
+                            onChange={(e) => updateSectionTitle(section.id, e.target.value)}
+                            placeholder="Section title (e.g. Safety, Commercial)"
+                            className={`${inputCls} max-w-sm font-semibold`}
+                          />
+                          <div className="ml-auto flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => addAgendaRow(section.id)}
+                              className="inline-flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-sm font-medium text-foreground transition hover:bg-content-bg"
+                            >
+                              <Plus className="h-4 w-4" />
+                              Add Row
+                            </button>
+                            <button
+                              type="button"
+                              className="h-8 w-8 rounded-md text-muted-foreground transition hover:bg-content-bg hover:text-red-600"
+                              onClick={() => removeSection(section.id)}
+                              disabled={agendaSections.length <= 1}
+                              aria-label="Remove section"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                    {section.rows.map((row, index) => (
+                      <tr key={row.id} className="border-b border-border last:border-b-0">
+                        <td className="px-4 py-3 font-medium text-foreground">{index + 1}</td>
+                        <td className="px-4 py-3">
+                          <input
+                            value={row.agenda}
+                            onChange={(e) => updateAgendaRow(section.id, row.id, { agenda: e.target.value })}
+                            placeholder="Describe the agenda point"
+                            className={inputCls}
+                          />
+                        </td>
+                        <td className="px-4 py-3">
+                          <input
+                            value={row.actionBy}
+                            onChange={(e) => updateAgendaRow(section.id, row.id, { actionBy: e.target.value })}
+                            placeholder="Responsible"
+                            className={inputCls}
+                          />
+                        </td>
+                        <td className="px-4 py-3">
+                          <input
+                            type="date"
+                            value={row.targetDate}
+                            onChange={(e) => updateAgendaRow(section.id, row.id, { targetDate: e.target.value })}
+                            className={inputCls}
+                          />
+                        </td>
+                        <td className="px-4 py-3">
+                          <button
+                            type="button"
+                            className="h-8 w-8 rounded-md text-muted-foreground transition hover:bg-content-bg hover:text-red-600"
+                            onClick={() => removeAgendaRow(section.id, row.id)}
+                            disabled={section.rows.length <= 1}
+                            aria-label="Remove row"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="border-t border-border p-4">
+            <button
+              type="button"
+              className="inline-flex items-center gap-2 rounded-md border border-primary bg-primary px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
+              onClick={addSection}
+            >
+              <Plus className="h-4 w-4" />
+              Add Section
+            </button>
+          </div>
+        </section>
+
+        <section className={cardCls}>
+          <SectionHeader icon={Paperclip} title="Attachment" />
+          <div className="p-6">
+            <div className="rounded-lg border border-border bg-content-bg/50 p-4">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={onFilesPicked}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium text-foreground transition hover:bg-content-bg"
+              >
+                <Plus className="h-4 w-4" />
+                Attach file
+              </button>
+              {attachmentItems.length > 0 ? (
+                <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
+                  {attachmentItems.map((item, index) => (
+                    <li
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 rounded-md border border-border bg-background px-2 py-1.5"
+                    >
+                      <span className="min-w-0 truncate">
+                        {item.name}
+                        {item.size != null ? ` (${Math.round(item.size / 1024)} KB)` : ""}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeAttachmentAt(index)}
+                        className="shrink-0 rounded p-1 text-muted-foreground transition hover:bg-red-50 hover:text-red-600"
+                        aria-label={`Remove ${item.name}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          </div>
+        </section>
+
+        <div className="bottom-4 z-10 flex items-center justify-end gap-3 rounded-xl border border-border bg-background/90 p-3 shadow-lg backdrop-blur">
+          <button
+            type="button"
+            onClick={onCancel || resetAll}
+            className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-5 py-2.5 text-sm font-medium text-foreground transition hover:bg-content-bg"
+          >
+            <X className="h-4 w-4" />
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            className="inline-flex items-center gap-2 rounded-lg border border-primary bg-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
+          >
+            <Save className="h-4 w-4" />
+            Save MOM
+          </button>
+        </div>
       </div>
     </div>
   );

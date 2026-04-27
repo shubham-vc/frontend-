@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { FileCheck, Plus, Trash2, Upload } from "lucide-react";
-import { capitalCase } from "../stringCase";
+import { capitalCase } from "../../stringCase";
 import {
   WMS_REFERENCE_TYPE_OPTIONS,
   createWmsReferenceRow,
@@ -9,7 +9,7 @@ import {
   getWmsConstructionBlockFiles,
   createDefaultWmsAnnexures,
   getWmsAnnexureFiles,
-} from "../approvedVendors";
+} from "../../approvedVendors";
 
 const selectCls =
   "h-9 min-w-[140px] text-xs rounded-md border border-gray-200 bg-white px-2 py-1 text-gray-900 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary";

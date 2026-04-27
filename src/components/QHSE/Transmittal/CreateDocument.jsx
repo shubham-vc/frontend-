@@ -4,16 +4,16 @@ import { motion, AnimatePresence } from "framer-motion";
 import { FileText, ChevronLeft, ChevronRight, Check } from "lucide-react";
 import TransmittalHeader from "./TransmittalHeader";
 import DocTypeSelector from "./DocTypeSelector";
-import MaterialTypeSelector from "./MaterialTypeSelector";
+import MaterialTypeSelector from "./DocTypes/MaterialSubmission/MaterialTypeSelector";
 import ProductBrandSelector from "./ProductBrandSelector";
-import MaterialChecklist from "./MaterialChecklist";
-import ComplianceStatement from "./ComplianceStatement";
+import MaterialChecklist from "./DocTypes/MaterialSubmission/MaterialChecklist";
+import ComplianceStatement from "./DocTypes/MaterialSubmission/ComplianceStatement";
 import DocumentPreview from "./DocumentPreview";
 import { useIsMobile } from "./useIsMobile";
-import PQP from "./DocTypes/PQP";
-import PQD from "./DocTypes/PQD";
+import PQP from "./DocTypes/ProjectPlan/PQP";
+import PQD from "./DocTypes/PrequalificationSubmission/PQD";
 import DMP from "./DocTypes/DMP";
-import WMS from "./DocTypes/WMS";
+import WMS from "./DocTypes/MethodStatement/WMS";
 import {
   createDefaultFormData,
   createComplianceTable,
@@ -65,6 +65,7 @@ export default function CreateDocument() {
   const [searchParams] = useSearchParams();
   const folderId = searchParams.get("folder");
   const draftId = searchParams.get("id");
+  const preferredDocType = searchParams.get("docType");
   const pdfGeneratorRef = useRef(null);
 
   const [formData, setFormData] = useState(() => {
@@ -254,6 +255,19 @@ export default function CreateDocument() {
       inhouseTestReportType: "",
     });
   };
+
+  useEffect(() => {
+    if (draftId || !preferredDocType) return;
+    const allowedDocTypes = new Set([
+      "Project Plans",
+      "Material Submittal",
+      "Pre-Qualification",
+      "Method Statement",
+    ]);
+    if (!allowedDocTypes.has(preferredDocType)) return;
+    if (formData.documentType === preferredDocType) return;
+    handleDocTypeSelect(preferredDocType);
+  }, [draftId, formData.documentType, preferredDocType]);
 
   const handleMaterialTypeSelect = (type) => {
     if (type === "full_system") {

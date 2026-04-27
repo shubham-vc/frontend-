@@ -106,7 +106,7 @@ function UserAndRoleManagement({ onUserCreated, palette }) {
         onUserCreated(
           response.data.user.id,
           `${response.data.user.first_name || ""} ${response.data.user.last_name || ""}`.trim() ||
-            response.data.user.username
+          response.data.user.username
         );
         handleClose();
       } else {
@@ -413,6 +413,7 @@ function ProjectSetupStep({
   const [useDefaultImage, setUseDefaultImage] = useState(true);
   const [image, setImage] = useState("");
   const [isSaved, setIsSaved] = useState(false);
+  const [projectCategory, setProjectCategory] = useState("greenfield");
 
   const handleChange = (event) => {
     const file = event.target.files[0];
@@ -436,6 +437,7 @@ function ProjectSetupStep({
     formData.append("name", projectName);
     formData.append("created_by", userId);
     formData.append("organization_id", orgId);
+    formData.append("project_category", projectCategory);
     if (!useDefaultImage && image) {
       formData.append("image", image);
     }
@@ -447,10 +449,10 @@ function ProjectSetupStep({
     } catch (error) {
       showToast(
         error.response?.data?.message ||
-          error.response?.data?.detail ||
-          JSON.stringify(error.response?.data) ||
-          error.message ||
-          "Error creating project",
+        error.response?.data?.detail ||
+        JSON.stringify(error.response?.data) ||
+        error.message ||
+        "Error creating project",
         "error"
       );
     }
@@ -530,6 +532,29 @@ function ProjectSetupStep({
             required
           />
         </div>
+
+        {/* PROJECT CATEGORY */}
+        <div className="mb-6">
+          <label className="block text-sm font-medium mb-2">
+            Project Category <span style={{ color: palette.iconColor }}>*</span>
+          </label>
+
+          <select
+            value={projectCategory}
+            onChange={(e) => setProjectCategory(e.target.value)}
+            className="w-full rounded-lg px-4 py-3 border"
+            style={{
+              color: palette.textColor,
+              borderColor: palette.borderColor,
+              background: palette.bgColor,
+            }}
+            required
+          >
+            <option value="greenfield">Greenfield</option>
+            <option value="brownfield">Brownfield</option>
+          </select>
+        </div>
+
         <div className="mb-6">
           <label className="block text-sm font-medium mb-3">
             Project Image
@@ -667,8 +692,8 @@ function PurposeManagementStep({ userId, clientName, palette }) {
     } catch (e) {
       setError(
         e?.response?.data?.name?.[0] ||
-          e?.response?.data?.detail ||
-          "Failed to add purpose."
+        e?.response?.data?.detail ||
+        "Failed to add purpose."
       );
     }
     setAddLoading(false);
@@ -920,12 +945,12 @@ const UserManagementSetup = () => {
   return (
     <div
       className="min-h-screen flex flex-col items-center"
-      // style={{
-      //   background: palette.bgColor,
-      //   marginLeft: sidebarOpen ? SIDEBAR_WIDTH : 0,
-      //   transition: "margin-left 0.35s cubic-bezier(.6,-0.17,.22,1.08)",
-      //   minHeight: "100vh",
-      // }}
+    // style={{
+    //   background: palette.bgColor,
+    //   marginLeft: sidebarOpen ? SIDEBAR_WIDTH : 0,
+    //   transition: "margin-left 0.35s cubic-bezier(.6,-0.17,.22,1.08)",
+    //   minHeight: "100vh",
+    // }}
     >
       <h2
         className="text-2xl font-bold mb-8"
