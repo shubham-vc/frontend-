@@ -2,6 +2,7 @@
 // or src/App.jsx
 
 import { useState } from "react";
+import { Trash2 } from "lucide-react";
 
 const defaultForm = {
     typeOfChange: "Amendment",
@@ -168,8 +169,8 @@ export default function DCPProposal() {
             {toast && (
                 <div
                     className={`fixed right-5 top-5 z-50 w-[330px] rounded-lg border px-4 py-3 shadow-lg ${toast.type === "success"
-                            ? "border-green-200 bg-green-50 text-green-800"
-                            : "border-red-200 bg-red-50 text-red-800"
+                        ? "border-green-200 bg-green-50 text-green-800"
+                        : "border-red-200 bg-red-50 text-red-800"
                         }`}
                 >
                     <p className="text-sm font-semibold">{toast.title}</p>
@@ -191,7 +192,7 @@ export default function DCPProposal() {
                     {/* Section 1 */}
                     <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                         <div className="mb-4 flex items-start gap-3">
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-900 text-sm font-semibold text-white">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange-400 text-sm font-semibold text-white">
                                 1
                             </div>
 
@@ -304,7 +305,7 @@ export default function DCPProposal() {
                     {/* Section 2 */}
                     <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                         <div className="mb-4 flex items-start gap-3">
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-900 text-sm font-semibold text-white">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange-400 text-sm font-semibold text-white">
                                 2
                             </div>
 
@@ -445,7 +446,7 @@ export default function DCPProposal() {
                                                     className="rounded-md px-2 py-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
                                                     title="Delete row"
                                                 >
-                                                    🗑
+                                                    <Trash2 size={17} />
                                                 </button>
                                             </td>
                                         </tr>
@@ -475,7 +476,7 @@ export default function DCPProposal() {
                     {/* Section 3 */}
                     <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                         <div className="mb-4 flex items-start gap-3">
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-900 text-sm font-semibold text-white">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange-400 text-sm font-semibold text-white">
                                 3
                             </div>
 
@@ -543,7 +544,7 @@ export default function DCPProposal() {
                             <button
                                 type="submit"
                                 disabled={isSubmitting}
-                                className="min-w-[140px] rounded-md bg-blue-900 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
+                                className="min-w-[140px] rounded-md bg-orange-400 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
                             >
                                 {isSubmitting ? "Submitting..." : "Submit Proposal"}
                             </button>

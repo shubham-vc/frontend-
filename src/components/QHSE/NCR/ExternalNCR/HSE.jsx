@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { FileText, Paperclip, Plus, Save, Trash2, Upload, X } from "lucide-react";
 import toast from "react-hot-toast";
 
-const NC_TYPE_OPTIONS = ["Quality", "HSE", "Audit", "Others"];
+const NC_TYPE_OPTIONS = ["Quality", "HSE"];
 const PROJECT_OPTIONS = ["Project Alpha", "Project Beta", "Project Gamma", "Project Delta"];
 
 const PROJECT_REQ_DEFAULT_ROWS = [
@@ -64,7 +64,7 @@ const INITIAL_REQ_ROWS = PROJECT_REQ_DEFAULT_ROWS.map((label, index) => ({
   file: null,
 }));
 
-const HSE = () => {
+const HSE = ({ onSubmitSuccess }) => {
   const [ncType, setNcType] = useState("");
   const [project, setProject] = useState("");
   const [referenceNo, setReferenceNo] = useState("");
@@ -185,8 +185,21 @@ const HSE = () => {
         fileName: attachment.file?.name || null,
       })),
     };
-    console.log("External NCR Submitted:", payload);
+
+    // Payload
+    const finalPayload = {
+      id: `enc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      status: "Open",
+      dispositionStatus: "",
+      closeoutStatus: "",
+      createdAt: new Date().toISOString(),
+      ...payload,
+    };
+
+    console.log("External NCR Submitted:", finalPayload);
     toast.success("External NCR saved successfully");
+    onSubmitSuccess?.(finalPayload);
+    
   };
 
   const handleReset = () => {

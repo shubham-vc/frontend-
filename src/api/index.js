@@ -2924,8 +2924,9 @@ export const deleteFolder = async (folderId) =>
   });
 
 // Documents (transmittals)
-export const listDmsDocuments = async () =>
+export const listDmsDocuments = async (params = {}) =>
   axiosInstance.get("/dms/documents/", {
+    params,
     headers: { "Content-Type": "application/json" },
   });
 
@@ -2946,8 +2947,9 @@ export const uploadDmsFile = async (formData) =>
     headers: { Accept: "application/json" },
   });
 
-export const getDmsFile = async (fileId) =>
+export const getDmsFile = async (fileId, params = {}) =>
   axiosInstance.get(`/dms/files/${fileId}/`, {
+    params,
     headers: { "Content-Type": "application/json" },
   });
 
@@ -2957,8 +2959,9 @@ export const deleteDmsFile = async (fileId) =>
   });
 
 // Drafts
-export const listDmsDrafts = async () =>
+export const listDmsDrafts = async (params = {}) =>
   axiosInstance.get("/dms/drafts/", {
+    params,
     headers: { "Content-Type": "application/json" },
   });
 

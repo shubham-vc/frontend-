@@ -1,8 +1,8 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import { Plus, RotateCcw, Save, Trash2, Upload } from "lucide-react";
 import toast from "react-hot-toast";
 
-const EOR_TYPE_OPTIONS = ["Quality", "HSE", "Audit", "Others"];
+const SOR_TYPE_OPTIONS = ["Quality", "HSE"];
 const PROJECT_OPTIONS = ["Project Alpha", "Project Beta", "Project Gamma", "Project Delta"];
 
 const SOR_DEFAULT_ROWS = [
@@ -59,8 +59,12 @@ const Caret = () => (
   </svg>
 );
 
-const ExternalSOR = () => {
-  const [eorType, setEorType] = useState("");
+const ExternalSOR = ({
+  initialType = "Quality",
+  lockType = true,
+  onSubmitSuccess,
+}) => {
+  const [eorType, setEorType] = useState(initialType || "Quality");
   const [project, setProject] = useState("");
   const [eorNo, setEorNo] = useState("");
   const [projectLocation, setProjectLocation] = useState("");
@@ -84,6 +88,10 @@ const ExternalSOR = () => {
   ]);
 
   const fileInputRefs = useRef({});
+
+  useEffect(() => {
+    setEorType(initialType || "Quality");
+  }, [initialType]);
 
   const handleFixedFile = (rowId, setter) => (event) => {
     const file = event.target.files?.[0] || null;
@@ -116,7 +124,7 @@ const ExternalSOR = () => {
   };
 
   const handleReset = () => {
-    setEorType("");
+    setEorType(initialType || "Quality");
     setProject("");
     setEorNo("");
     setProjectLocation("");
@@ -139,7 +147,7 @@ const ExternalSOR = () => {
   const handleSubmit = (event) => {
     event.preventDefault();
     if (!eorType || !project || !eorNo.trim() || !observationSubject.trim()) {
-      toast.error("Please fill EOR Type, Project, EOR No. and Observation Subject.");
+      toast.error("Please fill SOR Type, Project, SOR No. and Observation Subject.");
       return;
     }
 
@@ -169,9 +177,19 @@ const ExternalSOR = () => {
       })),
     };
 
-    console.log("EOR Submitted:", payload);
+    const finalPayload = {
+      id: `sor-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      status: "Open",
+      createdAt: new Date().toISOString(),
+      ...payload,
+    };
+
+    console.log("SOR Submitted:", finalPayload);
     toast.success("External Observation Report submitted");
+    onSubmitSuccess?.(finalPayload);
+
   };
+
 
   const renderFileCell = (rowId, file, onChange) => (
     <div className="flex items-center gap-3">
@@ -321,7 +339,7 @@ const ExternalSOR = () => {
       <div className="mx-auto max-w-6xl px-4 py-8 md:px-8">
         <header className="mb-6">
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            External Observation Report (EOR)
+            External Observation Report (SOR)
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Document and track external observations with project requirements and corrective actions.
@@ -330,14 +348,19 @@ const ExternalSOR = () => {
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <section className={cardCls}>
-            <h2 className={sectionTitleCls}>EOR Type</h2>
+            <h2 className={sectionTitleCls}>SOR Type</h2>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
               <div>
-                <label className={labelCls}>EOR Type</label>
+                <label className={labelCls}>SOR Type</label>
                 <div className="relative">
-                  <select className={selectCls} value={eorType} onChange={(e) => setEorType(e.target.value)}>
+                  <select
+                    className={selectCls}
+                    value={eorType}
+                    onChange={(e) => setEorType(e.target.value)}
+                    disabled={lockType}
+                  >
                     <option value="">Select type</option>
-                    {EOR_TYPE_OPTIONS.map((option) => (
+                    {SOR_TYPE_OPTIONS.map((option) => (
                       <option key={option} value={option}>
                         {option}
                       </option>
@@ -361,10 +384,10 @@ const ExternalSOR = () => {
                 </div>
               </div>
               <div>
-                <label className={labelCls}>EOR No.</label>
+                <label className={labelCls}>SOR No.</label>
                 <input
                   className={inputCls}
-                  placeholder="e.g. EOR-2025-001"
+                  placeholder="e.g. SOR-2025-001"
                   value={eorNo}
                   onChange={(e) => setEorNo(e.target.value)}
                 />

@@ -9,7 +9,7 @@ export const approvedVendorList = [
   { srNo: 2, product: "Cement - OPC 43/53 Grade, PPC", vendors: ["ACC", "Ultratech", "Lafarge"] },
   { srNo: 3, product: "White Cement", vendors: ["Birla", "JK White Cement"] },
   { srNo: 4, product: "Reinforcement Steel (rolled)", vendors: ["SAIL", "RINL", "JSW", "TISCO"] },
-  { srNo: 5, product: "Structural Steel", vendors: ["SAIL", "RINL", "JSW"] },
+  { srNo: 5, product: "Structural Steel", vendors: ["SAI  L", "RINL", "JSW"] },
   { srNo: 6, product: "Ready Mix Concrete", vendors: ["RMC Readymix", "Lafarge", "Ultratech", "ACC"] },
   { srNo: 7, product: "Chemicals, Admixtures, Waterproofing Compounds", vendors: ["Fosroc", "BASF", "Sika", "Pidilite"] },
   { srNo: 8, product: "Aluminum Sections", vendors: ["Jindal", "Balco", "Hindalco"] },

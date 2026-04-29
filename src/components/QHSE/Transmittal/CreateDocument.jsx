@@ -12,7 +12,7 @@ import DocumentPreview from "./DocumentPreview";
 import { useIsMobile } from "./useIsMobile";
 import PQP from "./DocTypes/ProjectPlan/PQP";
 import PQD from "./DocTypes/PrequalificationSubmission/PQD";
-import DMP from "./DocTypes/DMP";
+import DMP from "./DocTypes/DesignMixSubmission/DMP";
 import WMS from "./DocTypes/MethodStatement/WMS";
 import {
   createDefaultFormData,
@@ -262,7 +262,7 @@ export default function CreateDocument() {
       "Project Plans",
       "Material Submittal",
       "Pre-Qualification",
-      "Method Statement",
+      "Design Mix",
     ]);
     if (!allowedDocTypes.has(preferredDocType)) return;
     if (formData.documentType === preferredDocType) return;

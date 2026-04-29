@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FileCheck, Plus, Trash2, Upload } from "lucide-react";
-import { capitalCase } from "../stringCase";
-import { DMP_THIRD_PARTY_SECTION_TITLE, getDmpRowFiles, insertDmpCustomRow } from "../dmpChecklists";
+import { capitalCase } from "../../stringCase";
+import { DMP_THIRD_PARTY_SECTION_TITLE, getDmpRowFiles, insertDmpCustomRow } from "../../dmpChecklists";
 
 const fieldInputCls =
   "w-full h-9 text-xs rounded-md border border-gray-200 bg-white px-2 py-1 text-gray-900 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary";

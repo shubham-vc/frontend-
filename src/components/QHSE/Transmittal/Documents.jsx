@@ -5,6 +5,7 @@ import CreateDocument from "./CreateDocument";
 import MinimumManpowerRegisterTable from "../Resources/MMR/MinimumManpowerRegisterTable";
 import QCAssetsRegisterTable from "../Resources/QcAssets/QCAssetsRegisterTable";
 import { takePendingAdd } from "./transmittalStorage";
+import ExcelPreviewModal from "../ExcelPreviewModal";
 import toast from "react-hot-toast";
 import {
   getRootFolders,
@@ -33,21 +34,28 @@ import EscalationMatrix from "../OrganizationChart/EscalationMatrix";
 import MomFolderView from "../ConstructionPrograms/MomFolderView";
 import BoxFileRegister from "../BoxFile/BoxFileRegister";
 import MIRForm from "../MIR/MaterialInspectionRequest/MIR";
+import MIRRegister from "../MIR/MaterialInspectionRequest/MIRRegister";
 import EquipmentInspectionReport from "../MIR/MaterialInspectionRequest/EquipmentInspectionReport";
 import WorkInspectionRequest from "../WIR/WorkInspectionRequest";
+import WIRRegister from "../WIR/WIRRegister";
 import AreaClearanceForm from "../WIR/AreaClearanceForm";
 import PVE from "../PeriodicVendorEvaluation/PVE";
 import RFI from "../RequestForInformation/RFI";
 import ContactDirectory from "../ContactDirectory/ContactDirectory";
 import InternalNCR from "../NCR/InternalNCR";
-import ExternalNCR from "../NCR/ExternalNCR/HSE";
-import ExternalSOR from "../SOR/ExternalSOR";
+import ExternalNCRRegister from "../NCR/ExternalNCR/ExternalNCRRegister";
+import ExternalSORRegister from "../SOR/ExternalSORRegister";
 import DRR from "../RejectionRegisterAndRepairCost/DRR";
 import PQPRegister from "./DocTypes/ProjectPlan/PQPRegister";
 import MASRegister from "./DocTypes/MaterialSubmission/MASRegister";
 import WMSRegister from "./DocTypes/MethodStatement/WMSRegister";
 import PQDRegister from "./DocTypes/PrequalificationSubmission/PQDRegister";
+import DMPRegister from "./DocTypes/DesignMixSubmission/DMPRegister";
+import DebitNoteRegister from "../DebitNote/DebitNoteRegister";
+import StopWorkNoticeRegister from "../DebitNote/StopWorkNoticeRegister";
+import SafetyCommitteeMeetingAgendaRegister from "../SafetyCommittee/SafetyCommitteeMeetingAgendaRegister";
 import AllDocumentTracker from "../DMS/AllDocumentTracker";
+import DCPProposal from "../DMS/DCP";
 
 const RESOURCES_ROOT_NAME = "Resources";
 const RESOURCES_DEFAULT_SUBFOLDERS = ["Minimum Manpower", "QC Assets"];
@@ -232,7 +240,7 @@ async function ensureDefaultResourcesFolders(handleApiError, dmsScope = {}) {
       if (!resourcesNode?.id) {
         await createFolder({
           org_id: dmsScope.org_id,
-          project_id: dmsScope.project_id,
+          project_id: "",
           project_category: "greenfield",
           name: RESOURCES_ROOT_NAME,
           parent: null,
@@ -263,7 +271,7 @@ async function ensureDefaultResourcesFolders(handleApiError, dmsScope = {}) {
         if (!have.has(subKey)) {
           await createFolder({
             org_id: dmsScope.org_id,
-            project_id: dmsScope.project_id,
+            project_id: "",
             project_category: "greenfield",
             name: sub,
             parent: rid,
@@ -314,7 +322,9 @@ async function ensureDefaultConstructionProgramsFolders(handleApiError, dmsScope
       const momKey = MOM_SUBFOLDER_NAME.toLowerCase();
       if (!have.has(momKey)) {
         await createFolder({
-          ...dmsScope,
+          org_id: dmsScope.org_id,
+          project_id: cpNode.project_id || "",
+          project_category: cpNode.project_category || "both",
           name: MOM_SUBFOLDER_NAME,
           parent: cpNode.id,
           sequence_no: 1,
@@ -364,9 +374,20 @@ function isRegistersBoxFilesFolderNode(folder) {
 }
 
 function compareFoldersBySequenceAndName(a, b) {
-  const seqA = Number.isFinite(Number(a?.sequenceNo)) ? Number(a.sequenceNo) : 0;
-  const seqB = Number.isFinite(Number(b?.sequenceNo)) ? Number(b.sequenceNo) : 0;
+  const seqA = Number.isFinite(Number(a?.effectiveSequenceNo))
+    ? Number(a.effectiveSequenceNo)
+    : Number.isFinite(Number(a?.sequenceNo))
+      ? Number(a.sequenceNo)
+      : 0;
+
+  const seqB = Number.isFinite(Number(b?.effectiveSequenceNo))
+    ? Number(b.effectiveSequenceNo)
+    : Number.isFinite(Number(b?.sequenceNo))
+      ? Number(b.sequenceNo)
+      : 0;
+
   if (seqA !== seqB) return seqA - seqB;
+
   return String(a?.name || "").localeCompare(String(b?.name || ""), undefined, {
     sensitivity: "base",
   });
@@ -423,6 +444,12 @@ function DocumentManager() {
   const [folderUploadEnabled, setFolderUploadEnabled] = useState(false);
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState("");
+  const [specialFolderTab, setSpecialFolderTab] = useState("created");
+  const [specialChildFormOpen, setSpecialChildFormOpen] = useState(false);
+
+  const [folderGreenfieldSequenceNo, setFolderGreenfieldSequenceNo] = useState(0);
+  const [folderBrownfieldSequenceNo, setFolderBrownfieldSequenceNo] = useState(0);
+
   const dmsOrgId = useMemo(() => resolveDmsOrgIdFromStorage(), []);
 
   const [dmsProjects, setDmsProjects] = useState([]);
@@ -463,27 +490,67 @@ function DocumentManager() {
   const [escalationLoading, setEscalationLoading] = useState(false);
   const [escalationProjectName, setEscalationProjectName] = useState("");
 
+  const [excelPreview, setExcelPreview] = useState({
+    open: false,
+    fileName: "",
+    fileUrl: "",
+  });
 
+  useEffect(() => {
+    setSpecialFolderTab("created");
+    setSpecialChildFormOpen(false);
+  }, [folderId]);
 
   useEffect(() => {
     if (!showModal) {
       setEditingFolderId(null);
       setFolderName("");
       setFolderSequenceNo(0);
+      setFolderGreenfieldSequenceNo(0);
+      setFolderBrownfieldSequenceNo(0);
       setFolderKind("generic");
       setFolderProjectCategory(activeDmsProjectCategory || "greenfield");
       setFolderUploadEnabled(false);
     }
   }, [showModal, activeDmsProjectCategory]);
 
-  const handleApiError = useCallback((err, action) => {
+  const handleApiError = useCallback((err, action, options = {}) => {
     const status = err?.response?.status;
-    const msg =
-      status === 404
-        ? `DMS API route not found (404) while trying to ${action}. Please verify backend route /api/dms/... is available.`
-        : err?.response?.data?.detail || err?.message || `Failed to ${action}.`;
+    const data = err?.response?.data;
+
+    let msg = "";
+
+    if (status === 404) {
+      msg = `DMS API route not found (404) while trying to ${action}. Please verify backend route /api/dms/... is available.`;
+    } else if (typeof data === "string") {
+      msg = data;
+    } else if (data?.detail) {
+      msg = data.detail;
+    } else if (data && typeof data === "object") {
+      msg = Object.entries(data)
+        .map(([key, value]) => {
+          const text = Array.isArray(value)
+            ? value.join(", ")
+            : typeof value === "object" && value !== null
+              ? JSON.stringify(value)
+              : String(value);
+
+          return `${key}: ${text}`;
+        })
+        .join(" | ");
+    } else {
+      msg = err?.message || `Failed to ${action}.`;
+    }
+
     setApiError(msg);
+
+    if (options.toast) {
+      toast.error(msg);
+    }
+
     console.error(`[DMS] ${action} failed`, err);
+
+    return msg;
   }, []);
 
   useEffect(() => {
@@ -574,6 +641,8 @@ function DocumentManager() {
     processedPendingRef.current = true;
     const { refNo, projectName, folderId: fid } = pending;
     createDmsDocument({
+      org_id: dmsScope.org_id,
+      project_id: dmsScope.project_id,
       name: refNo || "Transmittal Document",
       ref_no: refNo || `TMT-${Date.now()}`,
       project_name: projectName || "",
@@ -585,11 +654,15 @@ function DocumentManager() {
       loadRootData();
       if (folderId) loadFolderDetailData(folderId);
     });
-  }, [folderId, handleApiError]);
+  }, [folderId, handleApiError, dmsScope]);
 
   const normalizeFolderNode = useCallback(
     (node) => ({
       id: node.id,
+      orgId:
+        node.org_id != null ? String(node.org_id) : node.orgId ?? "",
+      projectId:
+        node.project_id != null ? String(node.project_id) : node.projectId ?? "",
       name: node.name,
       parentId: node.parent ?? null,
       sequenceNo:
@@ -598,6 +671,24 @@ function DocumentManager() {
           : node.sequenceNo != null && Number.isFinite(Number(node.sequenceNo))
             ? Number(node.sequenceNo)
             : 0,
+
+      greenfieldSequenceNo:
+        node.greenfield_sequence_no != null && Number.isFinite(Number(node.greenfield_sequence_no))
+          ? Number(node.greenfield_sequence_no)
+          : null,
+
+      brownfieldSequenceNo:
+        node.brownfield_sequence_no != null && Number.isFinite(Number(node.brownfield_sequence_no))
+          ? Number(node.brownfield_sequence_no)
+          : null,
+
+      effectiveSequenceNo:
+        node.effective_sequence_no != null && Number.isFinite(Number(node.effective_sequence_no))
+          ? Number(node.effective_sequence_no)
+          : node.sequence_no != null && Number.isFinite(Number(node.sequence_no))
+            ? Number(node.sequence_no)
+            : 0,
+
       folderKind: node.folder_kind != null ? String(node.folder_kind) : node.folderKind ?? "",
       projectCategory:
         node.project_category != null
@@ -658,8 +749,8 @@ function DocumentManager() {
 
       const [rootsRes, docsRes, draftsRes] = await Promise.all([
         getRootFolders(dmsScope),
-        listDmsDocuments(),
-        listDmsDrafts(),
+        listDmsDocuments(dmsScope),
+        listDmsDrafts(dmsScope),
       ]);
       const roots = Array.isArray(rootsRes.data) ? rootsRes.data : [];
       setRootFolders(roots.map(normalizeFolderNode));
@@ -717,6 +808,8 @@ function DocumentManager() {
     [folderId, folderMap, currentFolderDetail]
   );
 
+  const isRootView = !folderId;
+
   const canEditFolders = useMemo(() => hasAdminFolderEditAccess(), []);
 
   const validDrafts = useMemo(() => drafts || [], [drafts]);
@@ -735,6 +828,8 @@ function DocumentManager() {
     setEditingFolderId(null);
     setFolderName("");
     setFolderSequenceNo(0);
+    setFolderGreenfieldSequenceNo(0);
+    setFolderBrownfieldSequenceNo(0);
     setFolderKind("generic");
     setFolderProjectCategory(activeDmsProjectCategory || "greenfield");
     setFolderUploadEnabled(false);
@@ -752,6 +847,15 @@ function DocumentManager() {
     setFolderProjectCategory(
       normalizeFolderCategory(folder.projectCategory, "both")
     );
+
+    setFolderGreenfieldSequenceNo(
+      folder.greenfieldSequenceNo ?? folder.sequenceNo ?? 0
+    );
+
+    setFolderBrownfieldSequenceNo(
+      folder.brownfieldSequenceNo ?? folder.sequenceNo ?? 0
+    );
+
     setFolderUploadEnabled(Boolean(folder.canUploadFiles));
     setShowModal(true);
   }, []);
@@ -765,11 +869,23 @@ function DocumentManager() {
         return;
       }
 
+      const baseSequenceNo =
+        folderProjectCategory === "brownfield"
+          ? Number(folderBrownfieldSequenceNo || folderSequenceNo || 0)
+          : Number(folderGreenfieldSequenceNo || folderSequenceNo || 0);
+
+
       const folderPayload = {
         name: folderName.trim(),
-        sequence_no: Number.isFinite(Number(folderSequenceNo))
-          ? Math.max(0, Number(folderSequenceNo))
-          : 0,
+        sequence_no: baseSequenceNo,
+        greenfield_sequence_no:
+          folderProjectCategory === "greenfield" || folderProjectCategory === "both"
+            ? Number(folderGreenfieldSequenceNo || 0)
+            : null,
+        brownfield_sequence_no:
+          folderProjectCategory === "brownfield" || folderProjectCategory === "both"
+            ? Number(folderBrownfieldSequenceNo || 0)
+            : null,
         folder_kind: folderKind,
         can_upload_files: folderUploadEnabled,
         project_category: folderProjectCategory,
@@ -782,7 +898,11 @@ function DocumentManager() {
         await createFolder({
           ...folderPayload,
           org_id: dmsScope.org_id,
-          project_id: dmsScope.project_id,
+
+          // New architecture:
+          // blank project_id means reusable organization-level folder.
+          project_id: currentFolder?.projectId || "",
+
           parent: currentFolder ? currentFolder.id : null,
         });
       }
@@ -792,7 +912,11 @@ function DocumentManager() {
       setShowModal(false);
       await refreshData();
     } catch (err) {
-      handleApiError(err, editingFolderId ? "update folder" : "create folder");
+      handleApiError(
+        err,
+        editingFolderId ? "update folder" : "create folder",
+        { toast: true }
+      );
     }
   };
 
@@ -899,16 +1023,35 @@ function DocumentManager() {
     [currentFolder]
   );
 
+  // MIR FOLDER VERIFICATION
+
   const isMirFolder = useMemo(() => {
     if (!currentFolder) return false;
+
     const curName = normalizeDmsFolderTitle(currentFolder.name);
-    if (!(curName === "mir" || curName.includes("mir"))) return false;
+
+    // Child folder should be MIR
+    const isMirChild =
+      curName === "mir" ||
+      curName === "material inspection request" ||
+      curName === "material inspection request (mir)";
+
+    if (!isMirChild) return false;
 
     const map = new Map(Object.values(folderMap).map((f) => [String(f.id), f]));
-    const parent = currentFolder.parentId != null ? map.get(String(currentFolder.parentId)) : null;
+    const parent =
+      currentFolder.parentId != null ? map.get(String(currentFolder.parentId)) : null;
+
     if (!parent) return false;
+
     const parentName = normalizeDmsFolderTitle(parent.name);
-    return parentName.includes("material inspection request");
+
+    // Support old + new parent folder names
+    return (
+      parentName.includes("material inspection request") ||
+      parentName.includes("material inspection (mir)") ||
+      parentName.includes("material inspection")
+    );
   }, [currentFolder, folderMap]);
 
   const isEquipmentInspectionReportFolder = useMemo(() => {
@@ -917,27 +1060,71 @@ function DocumentManager() {
     return curName === "plant and equipment inspection report";
   }, [currentFolder]);
 
+  function isWirContainerName(name) {
+    const n = normalizeDmsFolderTitle(name);
+    const compact = n.replace(/[()\s&-]/g, "");
+
+    return (
+      n === "wir" ||
+      n === "work inspection" ||
+      n === "work inspection (wir)" ||
+      n === "work inspection request" ||
+      n === "work inspection request (wir)" ||
+      compact === "workinspectionwir" ||
+      compact === "workinspectionrequestwir" ||
+      n.includes("work inspection")
+    );
+  }
+
+
+  // WIR FOLDER VERIFICATION
+
   const isWirWorkInspectionRequestFolder = useMemo(() => {
     if (!currentFolder) return false;
+
     const curName = normalizeDmsFolderTitle(currentFolder.name);
-    if (curName !== "work inspection request") return false;
+    const compactCurName = curName.replace(/[()\s&-]/g, "");
+
+    const isWirLeaf =
+      curName === "wir" ||
+      curName === "work inspection request" ||
+      curName === "work inspection request (wir)" ||
+      compactCurName === "workinspectionrequestwir";
+
+    if (!isWirLeaf) return false;
+
     const map = new Map(Object.values(folderMap).map((f) => [String(f.id), f]));
-    const parent = currentFolder.parentId != null ? map.get(String(currentFolder.parentId)) : null;
+    const parent =
+      currentFolder.parentId != null ? map.get(String(currentFolder.parentId)) : null;
+
     if (!parent) return false;
-    const parentName = normalizeDmsFolderTitle(parent.name);
-    return parentName === "wir";
+
+    return isWirContainerName(parent.name);
   }, [currentFolder, folderMap]);
+
+
 
   const isWirAreaClearanceFormFolder = useMemo(() => {
     if (!currentFolder) return false;
+
     const curName = normalizeDmsFolderTitle(currentFolder.name);
-    if (curName !== "area clearance form") return false;
+
+    if (
+      curName !== "area clearance form" &&
+      curName !== "mep interface area clearance form"
+    ) {
+      return false;
+    }
+
     const map = new Map(Object.values(folderMap).map((f) => [String(f.id), f]));
-    const parent = currentFolder.parentId != null ? map.get(String(currentFolder.parentId)) : null;
+    const parent =
+      currentFolder.parentId != null ? map.get(String(currentFolder.parentId)) : null;
+
     if (!parent) return false;
-    const parentName = normalizeDmsFolderTitle(parent.name);
-    return parentName === "wir";
+
+    return isWirContainerName(parent.name);
   }, [currentFolder, folderMap]);
+
 
   const isPeriodicVendorEvaluationFolder = useMemo(() => {
     if (!currentFolder) return false;
@@ -977,10 +1164,36 @@ function DocumentManager() {
     ]);
   }, [currentFolder]);
 
+
+  const isDmpRegisterFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Concrete Design Mix Submissions-Civil (DMP)",
+      "Concrete Design Mix Submissions Civil (DMP)",
+      "Concrete Design Mix Submissions",
+      "Design Mix",
+      "Design Mix Proposal",
+      "Design Mix Proposal (DMP)",
+      "DMP",
+    ]);
+  }, [currentFolder]);
+
+
   const isAllDocumentTrackerFolder = useMemo(() => {
     if (!currentFolder) return false;
     return includesAnyFolderName(currentFolder.name, [
       "All Document Tracker - Civil Works",
+    ]);
+  }, [currentFolder]);
+
+  const isDocumentChangeProposalFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Document Change Proposal (DCP)",
+      "Document Change Proposal",
+      "DCP",
     ]);
   }, [currentFolder]);
 
@@ -1014,7 +1227,7 @@ function DocumentManager() {
     if (!currentFolder) return false;
     return includesAnyFolderName(currentFolder.name, [
       "External NCR",
-      "External NCR Mechanism (ENC)",
+      "External NCR Mechanism (NCR)",
     ]);
   }, [currentFolder]);
 
@@ -1026,11 +1239,120 @@ function DocumentManager() {
     ]);
   }, [currentFolder]);
 
+  const isDebitNoteFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    const curName = normalizeDmsFolderTitle(currentFolder.name);
+
+    // Only child folder "Debit Note" should render Debit Note Register.
+    if (curName !== "debit note") return false;
+
+    const map = new Map(Object.values(folderMap).map((f) => [String(f.id), f]));
+    const parent =
+      currentFolder.parentId != null ? map.get(String(currentFolder.parentId)) : null;
+
+    if (!parent) return false;
+
+    const parentName = normalizeDmsFolderTitle(parent.name);
+
+    return (
+      parentName.includes("debit note") &&
+      parentName.includes("payment hold") &&
+      parentName.includes("stop work")
+    );
+  }, [currentFolder, folderMap]);
+
+
+
+  const isStopWorkNoticeFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    const curName = normalizeDmsFolderTitle(currentFolder.name);
+
+    if (
+      curName !== "stop work notice" &&
+      curName !== "stop work notification" &&
+      curName !== "stop work"
+    ) {
+      return false;
+    }
+
+    const map = new Map(Object.values(folderMap).map((f) => [String(f.id), f]));
+    const parent =
+      currentFolder.parentId != null ? map.get(String(currentFolder.parentId)) : null;
+
+    if (!parent) return false;
+
+    const parentName = normalizeDmsFolderTitle(parent.name);
+
+    return (
+      parentName.includes("debit note") &&
+      parentName.includes("payment hold") &&
+      parentName.includes("stop work")
+    );
+  }, [currentFolder, folderMap]);
+
+
+  const isSafetyCommitteeMeetingAgendaFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    const curName = normalizeDmsFolderTitle(currentFolder.name);
+
+    if (
+      curName !== "safety committee meeting agenda" &&
+      curName !== "safety committee agenda" &&
+      curName !== "meeting agenda"
+    ) {
+      return false;
+    }
+
+    const map = new Map(Object.values(folderMap).map((f) => [String(f.id), f]));
+    const parent =
+      currentFolder.parentId != null ? map.get(String(currentFolder.parentId)) : null;
+
+    if (!parent) return false;
+
+    const parentName = normalizeDmsFolderTitle(parent.name);
+
+    return parentName.includes("safety committee meeting");
+  }, [currentFolder, folderMap]);
+
   const isDefectRepairingRequestFolder = useMemo(() => {
     if (!currentFolder) return false;
     const curName = normalizeDmsFolderTitle(currentFolder.name);
     return curName === "defect repairing request";
   }, [currentFolder]);
+
+
+  const isSpecialCreatedFolder =
+    isMinimumManpowerFolder ||
+    isQcAssetsFolder ||
+    isCommunicationMatrixFolder ||
+    isEscalationMatrixFolder ||
+    isMomMinutesFolder ||
+    isRegistersBoxFilesFolder ||
+    isMirFolder ||
+    isEquipmentInspectionReportFolder ||
+    isWirWorkInspectionRequestFolder ||
+    isWirAreaClearanceFormFolder ||
+    isPeriodicVendorEvaluationFolder ||
+    isProjectPlanRegisterFolder ||
+    isMaterialSubmissionRegisterFolder ||
+    isPqdRegisterFolder ||
+    isWmsRegisterFolder ||
+    isDmpRegisterFolder ||
+    isDocumentChangeProposalFolder ||
+    isAllDocumentTrackerFolder ||
+    isRequestForInformationFolder ||
+    isContactDirectoryFolder ||
+    isInternalNcrFolder ||
+    isExternalNcrFolder ||
+    isExternalObservationMechanismFolder ||
+    isDebitNoteFolder ||
+    isStopWorkNoticeFolder ||
+    isSafetyCommitteeMeetingAgendaFolder ||
+    isDefectRepairingRequestFolder;
+
 
   useEffect(() => {
     if (
@@ -1227,31 +1549,84 @@ function DocumentManager() {
       });
   }, [rootFolders]);
 
-  const handleUploadToFolder = async (targetFolderId, file) => {
-    if (!file) return;
+  const handleUploadToFolder = async (targetFolderId, fileList) => {
+    const files = Array.from(fileList || []);
+
+    if (!dmsScope.org_id || !dmsScope.project_id) {
+      toast.error("Please select project first.");
+      return;
+    }
+
+    if (!targetFolderId || files.length === 0) return;
+
     try {
       setApiError("");
-      const form = new FormData();
-      form.append("name", file.name);
-      form.append("folder", targetFolderId);
-      form.append("file", file);
-      await uploadDmsFile(form);
+
+      for (const file of files) {
+        const form = new FormData();
+        form.append("org_id", dmsScope.org_id);
+        form.append("project_id", dmsScope.project_id);
+        form.append("name", file.name);
+        form.append("folder", targetFolderId);
+        form.append("file", file);
+
+        await uploadDmsFile(form);
+      }
+
       await refreshData();
+
+      toast.success(
+        files.length === 1
+          ? "File uploaded successfully"
+          : `${files.length} files uploaded successfully`
+      );
     } catch (err) {
       handleApiError(err, "upload file");
+      toast.error("File upload failed");
     }
   };
 
   const uploadInputRef = useRef(null);
 
+
+  const getFileExtension = (nameOrUrl = "") => {
+    const clean = String(nameOrUrl).split("?")[0].split("#")[0];
+    const parts = clean.split(".");
+    return parts.length > 1 ? parts.pop().toLowerCase() : "";
+  };
+
+  const isExcelFile = (fileMeta, fileUrl = "") => {
+    const ext = getFileExtension(fileMeta?.name || fileMeta?.original_filename || fileUrl);
+
+    return ["xls", "xlsx", "xlsm", "xlsb", "csv"].includes(ext);
+  };
+
+
   const handleOpenFile = async (_folderId, fileMeta) => {
     try {
       setApiError("");
-      const res = await getDmsFile(fileMeta.id);
+
+      const res = await getDmsFile(fileMeta.id, dmsScope);
       const fileUrl = res?.data?.file_url || res?.data?.file;
-      if (fileUrl) window.open(fileUrl, "_blank", "noopener,noreferrer");
+
+      if (!fileUrl) {
+        toast.error("File URL not found.");
+        return;
+      }
+
+      if (isExcelFile(fileMeta, fileUrl)) {
+        setExcelPreview({
+          open: true,
+          fileName: fileMeta?.name || res?.data?.name || "Excel file",
+          fileUrl,
+        });
+        return;
+      }
+
+      window.open(fileUrl, "_blank", "noopener,noreferrer");
     } catch (err) {
       handleApiError(err, "open file");
+      toast.error("Unable to open file.");
     }
   };
 
@@ -1261,12 +1636,14 @@ function DocumentManager() {
     if (isMaterialSubmissionRegisterFolder) return "Material Submittal";
     if (isPqdRegisterFolder) return "Pre-Qualification";
     if (isWmsRegisterFolder) return "Method Statement";
+    if (isDmpRegisterFolder) return "Design Mix";
     return "";
   }, [
     isMaterialSubmissionRegisterFolder,
     isPqdRegisterFolder,
     isProjectPlanRegisterFolder,
     isWmsRegisterFolder,
+    isDmpRegisterFolder,
   ]);
 
   const createDocumentPath = (draftId, targetFolderId, docType) => {
@@ -1309,6 +1686,9 @@ function DocumentManager() {
       isInternalNcrFolder ||
       isExternalNcrFolder ||
       isExternalObservationMechanismFolder ||
+      isDebitNoteFolder ||
+      isStopWorkNoticeFolder ||
+      isSafetyCommitteeMeetingAgendaFolder ||
       isDefectRepairingRequestFolder
     )
       return;
@@ -1374,43 +1754,45 @@ function DocumentManager() {
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">QHSE</h1>
 
-          <div className="mt-3 flex items-center gap-2 flex-wrap">
-            <label className="text-sm font-medium text-gray-700">
-              Project:
-            </label>
+          {isRootView && (
+            <div className="mt-3 flex items-center gap-2 flex-wrap">
+              <label className="text-sm font-medium text-gray-700">
+                Project:
+              </label>
 
-            <select
-              value={activeDmsProjectId || ""}
-              onChange={(e) => {
-                const projectId = e.target.value;
-                const selected = dmsProjects.find((p) => String(p.id) === String(projectId));
+              <select
+                value={activeDmsProjectId || ""}
+                onChange={(e) => {
+                  const projectId = e.target.value;
+                  const selected = dmsProjects.find((p) => String(p.id) === String(projectId));
 
-                setActiveDmsProjectId(projectId);
-                setActiveDmsProjectCategory(selected?.projectCategory || "greenfield");
+                  setActiveDmsProjectId(projectId);
+                  setActiveDmsProjectCategory(selected?.projectCategory || "greenfield");
 
-                if (projectId) {
-                  localStorage.setItem("ACTIVE_PROJECT_ID", String(projectId));
-                  localStorage.setItem(
-                    "ACTIVE_PROJECT_CATEGORY",
-                    String(selected?.projectCategory || "greenfield")
-                  );
-                } else {
-                  localStorage.removeItem("ACTIVE_PROJECT_ID");
-                  localStorage.removeItem("ACTIVE_PROJECT_CATEGORY");
-                }
+                  if (projectId) {
+                    localStorage.setItem("ACTIVE_PROJECT_ID", String(projectId));
+                    localStorage.setItem(
+                      "ACTIVE_PROJECT_CATEGORY",
+                      String(selected?.projectCategory || "greenfield")
+                    );
+                  } else {
+                    localStorage.removeItem("ACTIVE_PROJECT_ID");
+                    localStorage.removeItem("ACTIVE_PROJECT_CATEGORY");
+                  }
 
-                setSearchParams({});
-              }}
-              className="border border-gray-300 rounded-lg px-3 py-2 text-sm min-w-[260px] bg-white"
-            >
-              <option value="">Select Project</option>
-              {dmsProjects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name} — {String(project.projectCategory || "greenfield")}
-                </option>
-              ))}
-            </select>
-          </div>
+                  setSearchParams({});
+                }}
+                className="border border-gray-300 rounded-lg px-3 py-2 text-sm min-w-[260px] bg-white"
+              >
+                <option value="">Select Project</option>
+                {dmsProjects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name} — {String(project.projectCategory || "greenfield")}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="flex items-center gap-1 mt-2 text-sm text-gray-600 flex-wrap">
             <button type="button" onClick={goRoot} className="hover:text-primary">
@@ -1457,6 +1839,7 @@ function DocumentManager() {
               isWirWorkInspectionRequestFolder ||
               isWirAreaClearanceFormFolder ||
               isPeriodicVendorEvaluationFolder ||
+              isDocumentChangeProposalFolder ||
               isAllDocumentTrackerFolder ||
               isRequestForInformationFolder ||
               isContactDirectoryFolder ||
@@ -1481,297 +1864,408 @@ function DocumentManager() {
             ← {capitalCase("back")}
           </button>
 
-          {isMinimumManpowerFolder && (
-            <MinimumManpowerRegisterTable
-              projectOptions={projectOptions}
-              projectId={manpowerProjectId}
-              scope={manpowerScope}
-              rows={manpowerRows}
-              loading={manpowerLoading}
-              saving={manpowerSaving}
-              onProjectChange={setManpowerProjectId}
-              onScopeChange={setManpowerScope}
-              onAddRow={() => setManpowerRows((prev) => [...prev, emptyMmrCustomRow()])}
-              onRemoveRow={(index) =>
-                setManpowerRows((prev) => prev.filter((_, i) => i !== index))
-              }
-              onCellChange={(index, field, value) => {
-                setManpowerRows((prev) =>
-                  prev.map((r, i) => {
-                    if (i !== index) return r;
-                    if (field === "deployment") {
-                      const v = String(value || "").toUpperCase().slice(0, 1);
-                      return { ...r, deployment: ["B", "P", "S"].includes(v) ? v : "" };
+          {isSpecialCreatedFolder && !specialChildFormOpen && (
+
+            <div className="mb-4 flex justify-end">
+
+              <div className="inline-flex rounded-lg border border-gray-200 bg-white p-1 shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSpecialFolderTab("created");
+                    setSpecialChildFormOpen(false);
+                  }}
+                  className={`px-4 py-2 text-sm rounded-md ${specialFolderTab === "created"
+                    ? "bg-primary text-white"
+                    : "text-gray-700 hover:bg-gray-50"
+                    }`}
+                >
+                  Created
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSpecialFolderTab("documents");
+                    setSpecialChildFormOpen(false);
+                  }}
+                  className={`px-4 py-2 text-sm rounded-md ${specialFolderTab === "documents"
+                    ? "bg-primary text-white"
+                    : "text-gray-700 hover:bg-gray-50"
+                    }`}
+                >
+                  Documents
+                </button>
+              </div>
+
+            </div>
+
+          )}
+
+
+          {(!isSpecialCreatedFolder || specialFolderTab === "created") && (
+            <>
+              {isMinimumManpowerFolder && (
+                <MinimumManpowerRegisterTable
+                  projectOptions={projectOptions}
+                  projectId={manpowerProjectId}
+                  scope={manpowerScope}
+                  rows={manpowerRows}
+                  loading={manpowerLoading}
+                  saving={manpowerSaving}
+                  onProjectChange={setManpowerProjectId}
+                  onScopeChange={setManpowerScope}
+                  onAddRow={() => setManpowerRows((prev) => [...prev, emptyMmrCustomRow()])}
+                  onRemoveRow={(index) =>
+                    setManpowerRows((prev) => prev.filter((_, i) => i !== index))
+                  }
+                  onCellChange={(index, field, value) => {
+                    setManpowerRows((prev) =>
+                      prev.map((r, i) => {
+                        if (i !== index) return r;
+                        if (field === "deployment") {
+                          const v = String(value || "").toUpperCase().slice(0, 1);
+                          return { ...r, deployment: ["B", "P", "S"].includes(v) ? v : "" };
+                        }
+                        if (field === "actual_deployment") {
+                          return { ...r, actual_deployment: String(value ?? "").slice(0, 255) };
+                        }
+                        if (field === "position") {
+                          return { ...r, position: String(value ?? "").slice(0, 500) };
+                        }
+                        if (field === "min_experience_years") {
+                          return { ...r, min_experience_years: String(value ?? "").slice(0, 128) };
+                        }
+                        if (field === "required_number") {
+                          return { ...r, required_number: String(value ?? "").slice(0, 128) };
+                        }
+                        return { ...r, [field]: value };
+                      })
+                    );
+                  }}
+                  onSave={async () => {
+                    const org = getSessionOrgId();
+                    if (!org || !manpowerProjectId || !manpowerScope) return;
+                    setManpowerSaving(true);
+                    try {
+                      const res = await saveDmsMinimumManpowerRegister({
+                        org_id: String(org),
+                        project_id: String(manpowerProjectId),
+                        scope: manpowerScope,
+                        minimum_manpower: manpowerRows.map((r) => {
+                          const isCustom = Boolean(r.is_custom) || r.template_id == null;
+                          if (isCustom) {
+                            return {
+                              template_id: null,
+                              is_custom: true,
+                              entry_id: r.entry_id ?? null,
+                              position: String(r.position ?? ""),
+                              min_experience_years: String(r.min_experience_years ?? ""),
+                              required_number: String(r.required_number ?? ""),
+                              actual_deployment: String(r.actual_deployment ?? "").slice(0, 255),
+                              deployment: normalizeDmsMmrDeployment(r.deployment),
+                              remark: String(r.remark || ""),
+                            };
+                          }
+                          return {
+                            template_id: r.template_id,
+                            is_custom: false,
+                            actual_deployment: String(r.actual_deployment ?? "").slice(0, 255),
+                            deployment: normalizeDmsMmrDeployment(r.deployment),
+                            remark: String(r.remark || ""),
+                          };
+                        }),
+                      });
+                      const raw = Array.isArray(res?.data?.minimum_manpower) ? res.data.minimum_manpower : [];
+                      setManpowerRows(raw.map(mapMinimumManpowerRowFromApi));
+                      toast.success("Minimum manpower saved");
+                    } catch (err) {
+                      handleApiError(err, "save minimum manpower");
+                      toast.error("Save failed");
+                    } finally {
+                      setManpowerSaving(false);
                     }
-                    if (field === "actual_deployment") {
-                      return { ...r, actual_deployment: String(value ?? "").slice(0, 255) };
+                  }}
+                />
+              )}
+
+              {isQcAssetsFolder && (
+                <QCAssetsRegisterTable
+                  projectOptions={projectOptions}
+                  projectId={qcProjectId}
+                  scope={qcScope}
+                  rows={qcRows}
+                  loading={qcLoading}
+                  saving={qcSaving}
+                  onProjectChange={setQcProjectId}
+                  onScopeChange={setQcScope}
+                  onAddRow={() => setQcRows((prev) => [...prev, emptyQcCustomRow()])}
+                  onRemoveRow={(index) => setQcRows((prev) => prev.filter((_, i) => i !== index))}
+                  onCellChange={(index, field, value) => {
+                    setQcRows((prev) =>
+                      prev.map((r, i) => {
+                        if (i !== index) return r;
+                        if (field === "actual_count") {
+                          return {
+                            ...r,
+                            actual_count: value === "" ? null : Math.max(0, Number(value)),
+                          };
+                        }
+                        if (field === "description") {
+                          return { ...r, description: String(value ?? "").slice(0, 255) };
+                        }
+                        if (field === "minimum_number") {
+                          return { ...r, minimum_number: String(value ?? "").slice(0, 128) };
+                        }
+                        return { ...r, [field]: value };
+                      })
+                    );
+                  }}
+                  onSave={async () => {
+                    const org = getSessionOrgId();
+                    if (!org || !qcProjectId || !qcScope) return;
+                    setQcSaving(true);
+                    try {
+                      const res = await saveDmsQcAssetsRegister({
+                        org_id: String(org),
+                        project_id: String(qcProjectId),
+                        scope: qcScope,
+                        qc_assets: qcRows.map((r) => {
+                          const isCustom = Boolean(r.is_custom) || r.template_id == null;
+                          const ac =
+                            r.actual_count === "" || r.actual_count == null ? null : Number(r.actual_count);
+                          if (isCustom) {
+                            return {
+                              template_id: null,
+                              is_custom: true,
+                              entry_id: r.entry_id ?? null,
+                              description: String(r.description ?? ""),
+                              minimum_number: String(r.minimum_number ?? ""),
+                              actual_count: ac,
+                              remark: String(r.remark || ""),
+                            };
+                          }
+                          return {
+                            template_id: r.template_id,
+                            is_custom: false,
+                            actual_count: ac,
+                            remark: String(r.remark || ""),
+                          };
+                        }),
+                      });
+                      const raw = Array.isArray(res?.data?.qc_assets) ? res.data.qc_assets : [];
+                      setQcRows(raw.map(mapQcRowFromApi));
+                      toast.success("QC assets saved");
+                    } catch (err) {
+                      handleApiError(err, "save QC assets");
+                      toast.error("Save failed");
+                    } finally {
+                      setQcSaving(false);
                     }
-                    if (field === "position") {
-                      return { ...r, position: String(value ?? "").slice(0, 500) };
+                  }}
+                />
+              )}
+
+              {isCommunicationMatrixFolder && (
+                <CommunicationMatrixRegisterTable
+                  projectOptions={projectOptions}
+                  projectId={cmProjectId}
+                  rows={cmRows}
+                  loading={cmLoading}
+                  onProjectChange={setCmProjectId}
+                  onInviteSuccess={async () => {
+                    if (!cmProjectId) return;
+                    setCmLoading(true);
+                    try {
+                      const res = await getDmsCommunicationMatrix({
+                        project_id: String(cmProjectId),
+                      });
+                      setCmRows(Array.isArray(res?.data?.rows) ? res.data.rows : []);
+                    } catch (err) {
+                      handleApiError(err, "load communication matrix");
+                      setCmRows([]);
+                    } finally {
+                      setCmLoading(false);
                     }
-                    if (field === "min_experience_years") {
-                      return { ...r, min_experience_years: String(value ?? "").slice(0, 128) };
-                    }
-                    if (field === "required_number") {
-                      return { ...r, required_number: String(value ?? "").slice(0, 128) };
-                    }
-                    return { ...r, [field]: value };
-                  })
-                );
-              }}
-              onSave={async () => {
-                const org = getSessionOrgId();
-                if (!org || !manpowerProjectId || !manpowerScope) return;
-                setManpowerSaving(true);
-                try {
-                  const res = await saveDmsMinimumManpowerRegister({
-                    org_id: String(org),
-                    project_id: String(manpowerProjectId),
-                    scope: manpowerScope,
-                    minimum_manpower: manpowerRows.map((r) => {
-                      const isCustom = Boolean(r.is_custom) || r.template_id == null;
-                      if (isCustom) {
-                        return {
-                          template_id: null,
-                          is_custom: true,
-                          entry_id: r.entry_id ?? null,
-                          position: String(r.position ?? ""),
-                          min_experience_years: String(r.min_experience_years ?? ""),
-                          required_number: String(r.required_number ?? ""),
-                          actual_deployment: String(r.actual_deployment ?? "").slice(0, 255),
-                          deployment: normalizeDmsMmrDeployment(r.deployment),
-                          remark: String(r.remark || ""),
-                        };
-                      }
-                      return {
-                        template_id: r.template_id,
-                        is_custom: false,
-                        actual_deployment: String(r.actual_deployment ?? "").slice(0, 255),
-                        deployment: normalizeDmsMmrDeployment(r.deployment),
-                        remark: String(r.remark || ""),
-                      };
-                    }),
-                  });
-                  const raw = Array.isArray(res?.data?.minimum_manpower) ? res.data.minimum_manpower : [];
-                  setManpowerRows(raw.map(mapMinimumManpowerRowFromApi));
-                  toast.success("Minimum manpower saved");
-                } catch (err) {
-                  handleApiError(err, "save minimum manpower");
-                  toast.error("Save failed");
-                } finally {
-                  setManpowerSaving(false);
-                }
-              }}
-            />
+                  }}
+                />
+              )}
+
+              {isEscalationMatrixFolder && (
+                <EscalationMatrix
+                  projectOptions={projectOptions}
+                  projectId={cmProjectId}
+                  projectName={escalationProjectName}
+                  rows={escalationRows}
+                  loading={escalationLoading}
+                  onProjectChange={setCmProjectId}
+                />
+              )}
+
+              {isMomMinutesFolder && <MomFolderView folderId={currentFolder.id} />}
+
+              {isRegistersBoxFilesFolder && <BoxFileRegister folderId={currentFolder.id} />}
+
+              {/* {isMirFolder && <MIRForm />} */}
+
+              {isMirFolder && (
+                <MIRRegister
+                  onFormOpenChange={setSpecialChildFormOpen}
+                />
+              )}
+
+              {isEquipmentInspectionReportFolder && <EquipmentInspectionReport />}
+
+              {/* {isWirWorkInspectionRequestFolder && <WorkInspectionRequest />} */}
+
+              {isWirWorkInspectionRequestFolder && (
+                <WIRRegister
+                  onFormOpenChange={setSpecialChildFormOpen}
+                />
+              )}
+
+              {isWirAreaClearanceFormFolder && <AreaClearanceForm />}
+
+              {isPeriodicVendorEvaluationFolder && <PVE />}
+
+              {isProjectPlanRegisterFolder && (
+                <PQPRegister
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
+              {isMaterialSubmissionRegisterFolder && (
+                <MASRegister
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
+              {isPqdRegisterFolder && (
+                <PQDRegister
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
+              {isWmsRegisterFolder && (
+                <WMSRegister
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
+              {isDmpRegisterFolder && (
+                <DMPRegister
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                  onCreate={handleCreateDocument}
+                />
+              )}
+
+              {isAllDocumentTrackerFolder && (
+                <AllDocumentTracker
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
+              {isDocumentChangeProposalFolder && <DCPProposal />}
+
+              {isRequestForInformationFolder && <RFI />}
+
+              {isContactDirectoryFolder && <ContactDirectory />}
+
+              {isInternalNcrFolder && <InternalNCR />}
+
+              {isExternalNcrFolder && (
+                <ExternalNCRRegister
+                  onFormOpenChange={setSpecialChildFormOpen}
+                />
+              )}
+
+              {isExternalObservationMechanismFolder && (
+                <ExternalSORRegister
+                  onFormOpenChange={setSpecialChildFormOpen}
+                />
+              )}
+
+              {isDebitNoteFolder && (
+                <DebitNoteRegister
+                  onFormOpenChange={setSpecialChildFormOpen}
+                />
+              )}
+
+              {isStopWorkNoticeFolder && (
+                <StopWorkNoticeRegister
+                  onFormOpenChange={setSpecialChildFormOpen}
+                />
+              )}
+
+              {isSafetyCommitteeMeetingAgendaFolder && (
+                <SafetyCommitteeMeetingAgendaRegister
+                  projectOptions={dmsProjects}
+                  onFormOpenChange={setSpecialChildFormOpen}
+                />
+              )}
+
+              {isDefectRepairingRequestFolder && <DRR />}
+            </>
           )}
-
-          {isQcAssetsFolder && (
-            <QCAssetsRegisterTable
-              projectOptions={projectOptions}
-              projectId={qcProjectId}
-              scope={qcScope}
-              rows={qcRows}
-              loading={qcLoading}
-              saving={qcSaving}
-              onProjectChange={setQcProjectId}
-              onScopeChange={setQcScope}
-              onAddRow={() => setQcRows((prev) => [...prev, emptyQcCustomRow()])}
-              onRemoveRow={(index) => setQcRows((prev) => prev.filter((_, i) => i !== index))}
-              onCellChange={(index, field, value) => {
-                setQcRows((prev) =>
-                  prev.map((r, i) => {
-                    if (i !== index) return r;
-                    if (field === "actual_count") {
-                      return {
-                        ...r,
-                        actual_count: value === "" ? null : Math.max(0, Number(value)),
-                      };
-                    }
-                    if (field === "description") {
-                      return { ...r, description: String(value ?? "").slice(0, 255) };
-                    }
-                    if (field === "minimum_number") {
-                      return { ...r, minimum_number: String(value ?? "").slice(0, 128) };
-                    }
-                    return { ...r, [field]: value };
-                  })
-                );
-              }}
-              onSave={async () => {
-                const org = getSessionOrgId();
-                if (!org || !qcProjectId || !qcScope) return;
-                setQcSaving(true);
-                try {
-                  const res = await saveDmsQcAssetsRegister({
-                    org_id: String(org),
-                    project_id: String(qcProjectId),
-                    scope: qcScope,
-                    qc_assets: qcRows.map((r) => {
-                      const isCustom = Boolean(r.is_custom) || r.template_id == null;
-                      const ac =
-                        r.actual_count === "" || r.actual_count == null ? null : Number(r.actual_count);
-                      if (isCustom) {
-                        return {
-                          template_id: null,
-                          is_custom: true,
-                          entry_id: r.entry_id ?? null,
-                          description: String(r.description ?? ""),
-                          minimum_number: String(r.minimum_number ?? ""),
-                          actual_count: ac,
-                          remark: String(r.remark || ""),
-                        };
-                      }
-                      return {
-                        template_id: r.template_id,
-                        is_custom: false,
-                        actual_count: ac,
-                        remark: String(r.remark || ""),
-                      };
-                    }),
-                  });
-                  const raw = Array.isArray(res?.data?.qc_assets) ? res.data.qc_assets : [];
-                  setQcRows(raw.map(mapQcRowFromApi));
-                  toast.success("QC assets saved");
-                } catch (err) {
-                  handleApiError(err, "save QC assets");
-                  toast.error("Save failed");
-                } finally {
-                  setQcSaving(false);
-                }
-              }}
-            />
-          )}
-
-          {isCommunicationMatrixFolder && (
-            <CommunicationMatrixRegisterTable
-              projectOptions={projectOptions}
-              projectId={cmProjectId}
-              rows={cmRows}
-              loading={cmLoading}
-              onProjectChange={setCmProjectId}
-              onInviteSuccess={async () => {
-                if (!cmProjectId) return;
-                setCmLoading(true);
-                try {
-                  const res = await getDmsCommunicationMatrix({
-                    project_id: String(cmProjectId),
-                  });
-                  setCmRows(Array.isArray(res?.data?.rows) ? res.data.rows : []);
-                } catch (err) {
-                  handleApiError(err, "load communication matrix");
-                  setCmRows([]);
-                } finally {
-                  setCmLoading(false);
-                }
-              }}
-            />
-          )}
-
-          {isEscalationMatrixFolder && (
-            <EscalationMatrix
-              projectOptions={projectOptions}
-              projectId={cmProjectId}
-              projectName={escalationProjectName}
-              rows={escalationRows}
-              loading={escalationLoading}
-              onProjectChange={setCmProjectId}
-            />
-          )}
-
-          {isMomMinutesFolder && <MomFolderView folderId={currentFolder.id} />}
-
-          {isRegistersBoxFilesFolder && <BoxFileRegister folderId={currentFolder.id} />}
-
-          {isMirFolder && <MIRForm />}
-
-          {isEquipmentInspectionReportFolder && <EquipmentInspectionReport />}
-
-          {isWirWorkInspectionRequestFolder && <WorkInspectionRequest />}
-
-          {isWirAreaClearanceFormFolder && <AreaClearanceForm />}
-
-          {isPeriodicVendorEvaluationFolder && <PVE />}
-
-          {isProjectPlanRegisterFolder && (
-            <PQPRegister
-              folderName={currentFolder.name}
-              documents={currentFolder.documents || []}
-            />
-          )}
-
-          {isMaterialSubmissionRegisterFolder && (
-            <MASRegister
-              folderName={currentFolder.name}
-              documents={currentFolder.documents || []}
-            />
-          )}
-
-          {isPqdRegisterFolder && (
-            <PQDRegister
-              folderName={currentFolder.name}
-              documents={currentFolder.documents || []}
-            />
-          )}
-
-          {isWmsRegisterFolder && (
-            <WMSRegister
-              folderName={currentFolder.name}
-              documents={currentFolder.documents || []}
-            />
-          )}
-
-          {isAllDocumentTrackerFolder && (
-            <AllDocumentTracker
-              folderName={currentFolder.name}
-              documents={currentFolder.documents || []}
-            />
-          )}
-
-          {isRequestForInformationFolder && <RFI />}
-
-          {isContactDirectoryFolder && <ContactDirectory />}
-
-          {isInternalNcrFolder && <InternalNCR />}
-
-          {isExternalNcrFolder && <ExternalNCR />}
-
-          {isExternalObservationMechanismFolder && <ExternalSOR />}
-
-          {isDefectRepairingRequestFolder && <DRR />}
 
           {/* Subfolders + files/documents as list view */}
           {(() => {
-            if (
-              isMinimumManpowerFolder ||
-              isQcAssetsFolder ||
-              isCommunicationMatrixFolder ||
-              isEscalationMatrixFolder ||
-              isMomMinutesFolder ||
-              isRegistersBoxFilesFolder ||
-              isMirFolder ||
-              isEquipmentInspectionReportFolder ||
-              isWirWorkInspectionRequestFolder ||
-              isWirAreaClearanceFormFolder ||
-              isPeriodicVendorEvaluationFolder ||
-              isProjectPlanRegisterFolder ||
-              isMaterialSubmissionRegisterFolder ||
-              isPqdRegisterFolder ||
-              isWmsRegisterFolder ||
-              isAllDocumentTrackerFolder ||
-              isRequestForInformationFolder ||
-              isContactDirectoryFolder ||
-              isInternalNcrFolder ||
-              isExternalNcrFolder ||
-              isExternalObservationMechanismFolder ||
-              isDefectRepairingRequestFolder
-            ) {
+
+            // if (
+            //   isMinimumManpowerFolder ||
+            //   isQcAssetsFolder ||
+            //   isCommunicationMatrixFolder ||
+            //   isEscalationMatrixFolder ||
+            //   isMomMinutesFolder ||
+            //   isRegistersBoxFilesFolder ||
+            //   isMirFolder ||
+            //   isEquipmentInspectionReportFolder ||
+            //   isWirWorkInspectionRequestFolder ||
+            //   isWirAreaClearanceFormFolder ||
+            //   isPeriodicVendorEvaluationFolder ||
+            //   isProjectPlanRegisterFolder ||
+            //   isMaterialSubmissionRegisterFolder ||
+            //   isPqdRegisterFolder ||
+            //   isWmsRegisterFolder ||
+            //   isDocumentChangeProposalFolder ||
+            //   isAllDocumentTrackerFolder ||
+            //   isRequestForInformationFolder ||
+            //   isContactDirectoryFolder ||
+            //   isInternalNcrFolder ||
+            //   isExternalNcrFolder ||
+            //   isExternalObservationMechanismFolder ||
+            //   isDefectRepairingRequestFolder
+            // ) {
+            //   return null;
+            // }
+
+            if (isSpecialCreatedFolder && specialFolderTab === "created") {
               return null;
             }
 
-            const folders = childFolders;
+            // const folders = childFolders;
+            // const docs = currentFolder.documents || [];
+            // const files = currentFolder.files || [];
+            // const showUpload = Boolean(currentFolder?.canUploadFiles);
+
+            const folders =
+              isSpecialCreatedFolder && specialFolderTab === "documents"
+                ? []
+                : childFolders;
+
             const docs = currentFolder.documents || [];
             const files = currentFolder.files || [];
-            const showUpload = Boolean(currentFolder?.canUploadFiles);
+
+            const showUpload =
+              Boolean(currentFolder?.canUploadFiles) ||
+              (isSpecialCreatedFolder && specialFolderTab === "documents");
+
             const hasItems = folders.length > 0 || docs.length > 0 || files.length > 0;
 
             if (!hasItems && !showUpload && !isInResourcesTree(currentFolder)) {
@@ -1789,10 +2283,18 @@ function DocumentManager() {
                     <input
                       ref={uploadInputRef}
                       type="file"
+                      multiple
+                      accept={
+                        isSpecialCreatedFolder && specialFolderTab === "documents"
+                          ? ".pdf,.xls,.xlsx,.csv"
+                          : undefined
+                      }
                       className="hidden"
                       onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) handleUploadToFolder(currentFolder.id, file);
+                        const files = e.target.files;
+                        if (files && files.length > 0) {
+                          handleUploadToFolder(currentFolder.id, files);
+                        }
                         if (uploadInputRef.current) uploadInputRef.current.value = "";
                       }}
                     />
@@ -1809,8 +2311,8 @@ function DocumentManager() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-gray-200 bg-gray-50/80">
-                      <th className="text-left px-4 py-3 font-medium text-gray-600 w-[10%]">Sr. No.</th>
-                      <th className="text-left px-4 py-3 font-medium text-gray-600 w-[30%]">Name</th>
+                      <th className="text-left pl-4 pr-2 py-3 font-medium text-gray-600 w-[6%]">Sr. No.</th>
+                      <th className="text-left pl-2 pr-4 py-3 font-medium text-gray-600 w-[34%]">Name</th>
                       <th className="text-left px-4 py-3 font-medium text-gray-600 w-[18%]">Created By</th>
                       <th className="text-left px-4 py-3 font-medium text-gray-600 w-[16%]">Date</th>
                       <th className="text-left px-4 py-3 font-medium text-gray-600 w-[14%]">Size</th>
@@ -1820,14 +2322,14 @@ function DocumentManager() {
                     </tr>
                   </thead>
                   <tbody>
-                    {folders.map((folder) => (
+                    {folders.map((folder, index) => (
                       <tr
                         key={`folder-${folder.id}`}
                         className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors"
                         onClick={() => openFolder(folder.id)}
                       >
-                        <td className="px-4 py-3 text-gray-500">{folder.sequenceNo ?? 0}</td>
-                        <td className="px-4 py-3">
+                        <td className="pl-4 pr-2 py-3 text-gray-500">{folder.effectiveSequenceNo ?? folder.sequenceNo ?? index + 1}</td>
+                        <td className="pl-2 pr-4 py-3">
                           <div className="flex items-center gap-3">
                             <FolderOpen size={20} className="text-yellow-500 shrink-0" />
                             <span className="font-medium text-gray-800 truncate" title={displayFolderName(folder.name)}>
@@ -1874,14 +2376,16 @@ function DocumentManager() {
                         {canEditFolders && <td className="px-4 py-3 text-gray-500">-</td>}
                       </tr>
                     ))}
-                    {files.map((file) => (
+                    {files.map((file, index) => (
                       <tr
                         key={`file-${file.id}`}
                         className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors"
                         onClick={() => handleOpenFile(currentFolder.id, file)}
                       >
-                        <td className="px-4 py-3 text-gray-500">-</td>
-                        <td className="px-4 py-3">
+                        <td className="pl-4 pr-2 py-3 text-gray-500">
+                          {index + 1}
+                        </td>
+                        <td className="pl-2 pr-4 py-3">
                           <div className="flex items-center gap-3">
                             <FileText size={20} className="text-gray-500 shrink-0" />
                             <span className="text-gray-800 truncate" title={file.name}>
@@ -2002,8 +2506,8 @@ function DocumentManager() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-gray-200 bg-gray-50/80">
-                    <th className="text-left px-4 py-3 font-medium text-gray-600 w-[10%]">Sr. No.</th>
-                    <th className="text-left px-4 py-3 font-medium text-gray-600 w-[30%]">Name</th>
+                    <th className="text-left pl-4 pr-2 py-3 font-medium text-gray-600 w-[6%]">Sr. No.</th>
+                    <th className="text-left pl-2 pr-4 py-3 font-medium text-gray-600 w-[34%]">Name</th>
                     <th className="text-left px-4 py-3 font-medium text-gray-600 w-[18%]">Created By</th>
                     <th className="text-left px-4 py-3 font-medium text-gray-600 w-[16%]">Date</th>
                     <th className="text-left px-4 py-3 font-medium text-gray-600 w-[14%]">Size</th>
@@ -2013,14 +2517,16 @@ function DocumentManager() {
                   </tr>
                 </thead>
                 <tbody>
-                  {dedupedRootFolders.map((folder) => (
+                  {dedupedRootFolders.map((folder, index) => (
                     <tr
                       key={folder.id}
                       className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors"
                       onClick={() => openFolder(folder.id)}
                     >
-                      <td className="px-4 py-3 text-gray-500">{folder.sequenceNo ?? 0}</td>
-                      <td className="px-4 py-3">
+                      <td className="pl-4 pr-2 py-3 text-gray-500">
+                        {folder.effectiveSequenceNo ?? folder.sequenceNo ?? index + 1}
+                      </td>
+                      <td className="pl-2 pr-4 py-3">
                         <div className="flex items-center gap-3">
                           <FolderOpen size={20} className="text-yellow-500 shrink-0" />
                           <span className="font-medium text-gray-800 truncate" title={displayFolderName(folder.name)}>
@@ -2060,7 +2566,13 @@ function DocumentManager() {
 
       {showModal && (
         <div className="fixed inset-0 flex items-center justify-center bg-black/40 z-50">
-          <div className="bg-white rounded-xl shadow-lg w-[350px] p-6 relative">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSubmitFolder();
+            }}
+            className="bg-white rounded-xl shadow-lg w-[350px] p-6 relative"
+          >
             <button
               type="button"
               onClick={() => setShowModal(false)}
@@ -2078,19 +2590,63 @@ function DocumentManager() {
               onChange={(e) => setFolderName(e.target.value)}
               className="w-full border border-gray-200 px-3 py-2 rounded mb-4 focus:outline-none focus:ring-2 focus:ring-primary"
             />
+
+
             <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">
-              {capitalCase("sequence number")}
+              Project Category
             </label>
-            <input
-              type="number"
-              min="0"
-              value={folderSequenceNo}
-              onChange={(e) => {
-                const next = e.target.value;
-                setFolderSequenceNo(next === "" ? 0 : Math.max(0, Number(next)));
-              }}
-              className="w-full border border-gray-200 px-3 py-2 rounded mb-4 focus:outline-none focus:ring-2 focus:ring-primary"
-            />
+
+            <select
+              value={folderProjectCategory}
+              onChange={(e) => setFolderProjectCategory(e.target.value)}
+              className="w-full border border-gray-200 px-3 py-2 rounded mb-4 focus:outline-none focus:ring-2 focus:ring-primary bg-white text-sm"
+            >
+              <option value="both">Both</option>
+              <option value="greenfield">Greenfield</option>
+              <option value="brownfield">Brownfield</option>
+            </select>
+
+
+            {(folderProjectCategory === "greenfield" || folderProjectCategory === "both") && (
+              <>
+                <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">
+                  Greenfield Sequence No.
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={folderGreenfieldSequenceNo}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setFolderGreenfieldSequenceNo(
+                      next === "" ? 0 : Math.max(0, Number(next))
+                    );
+                  }}
+                  className="w-full border border-gray-200 px-3 py-2 rounded mb-4 focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </>
+            )}
+
+            {(folderProjectCategory === "brownfield" || folderProjectCategory === "both") && (
+              <>
+                <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">
+                  Brownfield Sequence No.
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={folderBrownfieldSequenceNo}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setFolderBrownfieldSequenceNo(
+                      next === "" ? 0 : Math.max(0, Number(next))
+                    );
+                  }}
+                  className="w-full border border-gray-200 px-3 py-2 rounded mb-4 focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </>
+            )}
+
             <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">
               {capitalCase("folder behavior")}
             </label>
@@ -2107,19 +2663,6 @@ function DocumentManager() {
               <option value="box_file_register">Registers &amp; box files</option>
             </select>
 
-            <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">
-              Project Category
-            </label>
-
-            <select
-              value={folderProjectCategory}
-              onChange={(e) => setFolderProjectCategory(e.target.value)}
-              className="w-full border border-gray-200 px-3 py-2 rounded mb-4 focus:outline-none focus:ring-2 focus:ring-primary bg-white text-sm"
-            >
-              <option value="both">Both</option>
-              <option value="greenfield">Greenfield</option>
-              <option value="brownfield">Brownfield</option>
-            </select>
 
             <label className="mb-4 flex items-center gap-2 text-sm text-gray-700">
               <input
@@ -2139,17 +2682,30 @@ function DocumentManager() {
                 Cancel
               </button>
               <button
-                type="button"
-                onClick={handleSubmitFolder}
+                type="submit"
                 className="px-4 py-2 rounded bg-primary text-white hover:opacity-90"
               >
                 {editingFolderId ? "Save" : "Create"}
               </button>
             </div>
-          </div>
+          </form>
         </div>
-      )}
-    </div>
+      )
+      }
+
+      <ExcelPreviewModal
+        open={excelPreview.open}
+        fileName={excelPreview.fileName}
+        fileUrl={excelPreview.fileUrl}
+        onClose={() =>
+          setExcelPreview({
+            open: false,
+            fileName: "",
+            fileUrl: "",
+          })
+        }
+      />
+    </div >
   );
 }
 
