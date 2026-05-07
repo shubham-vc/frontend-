@@ -756,8 +756,12 @@ export const getSafetyTemplate = (id) =>
 
 export const createSafetyTemplate = (payload) =>
   NEWchecklistInstance.post("/safety/templates/", payload, {
-    headers: { "Content-Type": "application/json" },
+    headers:
+      payload instanceof FormData
+        ? undefined
+        : { "Content-Type": "application/json" },
   });
+
 
 export const deleteSafetyTemplate = (id) =>
   NEWchecklistInstance.delete(`/safety/templates/${id}/`, {
@@ -798,38 +802,6 @@ export const createSafetyChecklist = (payload) =>
     headers: { "Content-Type": "application/json" },
   });
 
-// export const submitSafetyChecklist = (id, payload = {}) =>
-//   NEWchecklistInstance.post(`/safety/checklists/${id}/submit/`, payload, {
-//     params: {
-//       org_id: resolveOrgId(),
-//     },
-//     headers:
-//       payload instanceof FormData
-//         ? { "Content-Type": "multipart/form-data" }
-//         : { "Content-Type": "application/json" },
-//   });
-
-// export const approveSafetyChecklist = (id, payload = {}) =>
-//   NEWchecklistInstance.post(`/safety/checklists/${id}/approve/`, payload, {
-//     params: {
-//       org_id: resolveOrgId(),
-//     },
-//     headers:
-//       payload instanceof FormData
-//         ? { "Content-Type": "multipart/form-data" }
-//         : { "Content-Type": "application/json" },
-//   });
-
-// export const rejectSafetyChecklist = (id, payload) =>
-//   NEWchecklistInstance.post(`/safety/checklists/${id}/reject/`, payload, {
-//     params: {
-//       org_id: resolveOrgId(),
-//     },
-//     headers: payload instanceof FormData
-//       ? { "Content-Type": "multipart/form-data" }
-//       : { "Content-Type": "application/json" },
-//   });
-
 
 export const submitSafetyChecklist = (id, payload = {}) =>
   NEWchecklistInstance.post(`/safety/checklists/${id}/submit/`, payload, {
@@ -869,10 +841,22 @@ export const downloadSafetyReport = (id, params = {}) =>
   NEWchecklistInstance.get(`/safety/checklists/${id}/report/`, {
     params: {
       org_id: params.org_id ?? resolveOrgId(),
+      mode: params.mode || "download",
     },
     responseType: "blob",
   });
 
+
+export const getSafetyReportMeta = (id) =>
+  NEWchecklistInstance.get(`/safety/checklists/${id}/report-meta/`, {
+    params: { org_id: resolveOrgId() },
+  });
+
+export const updateSafetyReportMeta = (id, payload) =>
+  NEWchecklistInstance.patch(`/safety/checklists/${id}/report-meta/`, payload, {
+    params: { org_id: resolveOrgId() },
+    headers: { "Content-Type": "application/json" },
+  });
 
 // ---- Permit To Work (PTW) ----
 
@@ -1576,7 +1560,9 @@ const __getUserDataFromStorage = () => {
     return null;
   }
 };
-
+// =======================================
+// Permit to Work 
+// =======================================
 export const resolveCurrentUserDisplayName = () => {
   const data = __getUserDataFromStorage();
   if (!data) return "";
@@ -1597,6 +1583,19 @@ export const resolveCurrentUserDisplayName = () => {
     ).trim()
   );
 };
+
+
+export const resolveCurrentUserId = () => {
+  const data = __getUserDataFromStorage();
+  return Number(
+    data?.id ||
+    data?.user_id ||
+    data?.pk ||
+    localStorage.getItem("USER_ID") ||
+    localStorage.getItem("user_id")
+  ) || null;
+};
+
 
 export const resolveOrgId = () => {
   const data = __getUserDataFromStorage();
@@ -2952,6 +2951,15 @@ export const getDmsFile = async (fileId, params = {}) =>
     params,
     headers: { "Content-Type": "application/json" },
   });
+
+
+// DRIVE FILE UPLOAD
+export const getDmsFileOpenLink = async (fileId, params = {}) =>
+  axiosInstance.get(`/dms/files/${fileId}/open/`, {
+    params,
+    headers: { "Content-Type": "application/json" },
+  });
+
 
 export const deleteDmsFile = async (fileId) =>
   axiosInstance.delete(`/dms/files/${fileId}/`, {

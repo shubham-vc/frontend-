@@ -1,11 +1,11 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Routes, Route, useNavigate, useSearchParams } from "react-router-dom";
-import { Folder, Plus, X, FileText, ChevronRight, FolderOpen, Clock, Upload as UploadIcon } from "lucide-react";
+import { Folder, Plus, X, FileText, ChevronRight, FolderOpen, Clock, Upload as UploadIcon, Trash2, Pencil } from "lucide-react";
 import CreateDocument from "./CreateDocument";
 import MinimumManpowerRegisterTable from "../Resources/MMR/MinimumManpowerRegisterTable";
 import QCAssetsRegisterTable from "../Resources/QcAssets/QCAssetsRegisterTable";
 import { takePendingAdd } from "./transmittalStorage";
-import ExcelPreviewModal from "../ExcelPreviewModal";
+// import ExcelPreviewModal from "../ExcelPreviewModal";
 import toast from "react-hot-toast";
 import {
   getRootFolders,
@@ -15,7 +15,8 @@ import {
   listDmsDocuments,
   createDmsDocument,
   uploadDmsFile,
-  getDmsFile,
+  getDmsFileOpenLink,
+  deleteFolder,
   listDmsDrafts,
   getProjectsForCurrentUser,
   getProjectsByOrgOwnership,
@@ -35,6 +36,7 @@ import MomFolderView from "../ConstructionPrograms/MomFolderView";
 import BoxFileRegister from "../BoxFile/BoxFileRegister";
 import MIRForm from "../MIR/MaterialInspectionRequest/MIR";
 import MIRRegister from "../MIR/MaterialInspectionRequest/MIRRegister";
+import MaterialInwardRegister from "../MIR/MaterialInspectionRequest/MaterialInwardRegister";
 import EquipmentInspectionReport from "../MIR/MaterialInspectionRequest/EquipmentInspectionReport";
 import WorkInspectionRequest from "../WIR/WorkInspectionRequest";
 import WIRRegister from "../WIR/WIRRegister";
@@ -54,8 +56,12 @@ import DMPRegister from "./DocTypes/DesignMixSubmission/DMPRegister";
 import DebitNoteRegister from "../DebitNote/DebitNoteRegister";
 import StopWorkNoticeRegister from "../DebitNote/StopWorkNoticeRegister";
 import SafetyCommitteeMeetingAgendaRegister from "../SafetyCommittee/SafetyCommitteeMeetingAgendaRegister";
+import MockDrillObservationReportRegister from "../MockDrills/MockDrillObservationReportRegister";
+import ConstructionChemicalsStockShelfLifeRecord from "../MTP&MTR/ShelfLifeRecord";
 import AllDocumentTracker from "../DMS/AllDocumentTracker";
 import DCPProposal from "../DMS/DCP";
+import InHouseTestReportRegister from "../MTP&MTR/InHouseTestReportRegister";
+import ThirdPartyTestReportRegister from "../MTP&MTR/ThirdPartyTestReportRegister";
 
 const RESOURCES_ROOT_NAME = "Resources";
 const RESOURCES_DEFAULT_SUBFOLDERS = ["Minimum Manpower", "QC Assets"];
@@ -490,11 +496,11 @@ function DocumentManager() {
   const [escalationLoading, setEscalationLoading] = useState(false);
   const [escalationProjectName, setEscalationProjectName] = useState("");
 
-  const [excelPreview, setExcelPreview] = useState({
-    open: false,
-    fileName: "",
-    fileUrl: "",
-  });
+  // const [excelPreview, setExcelPreview] = useState({
+  //   open: false,
+  //   fileName: "",
+  //   fileUrl: "",
+  // });
 
   useEffect(() => {
     setSpecialFolderTab("created");
@@ -860,6 +866,29 @@ function DocumentManager() {
     setShowModal(true);
   }, []);
 
+
+  const handleDeleteFolder = async (folder) => {
+    if (!folder?.id) return;
+
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${folder.name}" folder?`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setApiError("");
+
+      await deleteFolder(folder.id);
+
+      toast.success("Folder deleted successfully");
+
+      await refreshData();
+    } catch (err) {
+      handleApiError(err, "delete folder", { toast: true });
+    }
+  };
+
   const handleSubmitFolder = async () => {
     if (!folderName.trim()) return;
     try {
@@ -1054,6 +1083,72 @@ function DocumentManager() {
     );
   }, [currentFolder, folderMap]);
 
+
+  const isMaterialInwardRegisterFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    const curName = normalizeDmsFolderTitle(currentFolder.name);
+
+    if (curName !== "material inward register") return false;
+
+    const map = new Map(Object.values(folderMap).map((f) => [String(f.id), f]));
+    const parent =
+      currentFolder.parentId != null ? map.get(String(currentFolder.parentId)) : null;
+
+    if (!parent) return false;
+
+    const parentName = normalizeDmsFolderTitle(parent.name);
+
+    return (
+      parentName.includes("material inspection") ||
+      parentName.includes("mir")
+    );
+  }, [currentFolder, folderMap]);
+
+  const isInHouseTestReportRegisterFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    const curName = normalizeDmsFolderTitle(currentFolder.name);
+    const compactName = curName.replace(/[-_\s]/g, "");
+
+    return (
+      curName === "in-house test reports register" ||
+      curName === "in-house test report register" ||
+      curName === "in house test reports register" ||
+      curName === "in house test report register" ||
+      compactName === "inhousetestreportsregister" ||
+      compactName === "inhousetestreportregister" ||
+      (
+        compactName.includes("inhouse") &&
+        compactName.includes("test") &&
+        compactName.includes("report") &&
+        compactName.includes("register")
+      )
+    );
+  }, [currentFolder]);
+
+
+  const isThirdPartyTestReportRegisterFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    const curName = normalizeDmsFolderTitle(currentFolder.name);
+    const compactName = curName.replace(/[-_\s]/g, "");
+
+    return (
+      curName === "third party test reports register" ||
+      curName === "third party test report register" ||
+      compactName === "thirdpartytestreportsregister" ||
+      compactName === "thirdpartytestreportregister" ||
+      (
+        compactName.includes("thirdparty") &&
+        compactName.includes("test") &&
+        compactName.includes("report") &&
+        compactName.includes("register")
+      )
+    );
+  }, [currentFolder]);
+
+
   const isEquipmentInspectionReportFolder = useMemo(() => {
     if (!currentFolder) return false;
     const curName = normalizeDmsFolderTitle(currentFolder.name);
@@ -1140,7 +1235,7 @@ function DocumentManager() {
   const isMaterialSubmissionRegisterFolder = useMemo(() => {
     if (!currentFolder) return false;
     return includesAnyFolderName(currentFolder.name, [
-      "Material Submission (MAS)",
+      // "Material Submission (MAS)",
       "Material Submission",
     ]);
   }, [currentFolder]);
@@ -1160,7 +1255,7 @@ function DocumentManager() {
     return includesAnyFolderName(currentFolder.name, [
       "Work Method Statement",
       "Work Method Statements",
-      "Work Method Statements (WMS,ITP Checklist & HIRA)",
+      // "Work Method Statements (WMS,ITP Checklist & HIRA)",
     ]);
   }, [currentFolder]);
 
@@ -1317,6 +1412,62 @@ function DocumentManager() {
     return parentName.includes("safety committee meeting");
   }, [currentFolder, folderMap]);
 
+
+  const isMockDrillObservationReportFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    const curName = normalizeDmsFolderTitle(currentFolder.name);
+
+    if (
+      curName !== "mock drill observation report" &&
+      curName !== "mock drills observation report" &&
+      curName !== "mock drill report"
+    ) {
+      return false;
+    }
+
+    const map = new Map(Object.values(folderMap).map((f) => [String(f.id), f]));
+    const parent =
+      currentFolder.parentId != null ? map.get(String(currentFolder.parentId)) : null;
+
+    if (!parent) return false;
+
+    const parentName = normalizeDmsFolderTitle(parent.name);
+
+    return parentName.includes("mock drill");
+  }, [currentFolder, folderMap]);
+
+
+  const isConstructionChemicalsStockShelfLifeFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    const curName = normalizeDmsFolderTitle(currentFolder.name);
+
+    if (
+      curName !== "construction chemicals stock & shelf-life" &&
+      curName !== "construction chemicals stock and shelf-life" &&
+      curName !== "construction chemicals stock shelf-life" &&
+      curName !== "chemicals & adhesive shelf-life details record"
+    ) {
+      return false;
+    }
+
+    const map = new Map(Object.values(folderMap).map((f) => [String(f.id), f]));
+    const parent =
+      currentFolder.parentId != null ? map.get(String(currentFolder.parentId)) : null;
+
+    if (!parent) return false;
+
+    const parentName = normalizeDmsFolderTitle(parent.name);
+
+    return (
+      parentName.includes("material test plan") ||
+      parentName.includes("mtp") ||
+      parentName.includes("mtr")
+    );
+  }, [currentFolder, folderMap]);
+
+
   const isDefectRepairingRequestFolder = useMemo(() => {
     if (!currentFolder) return false;
     const curName = normalizeDmsFolderTitle(currentFolder.name);
@@ -1332,6 +1483,7 @@ function DocumentManager() {
     isMomMinutesFolder ||
     isRegistersBoxFilesFolder ||
     isMirFolder ||
+    isMaterialInwardRegisterFolder ||
     isEquipmentInspectionReportFolder ||
     isWirWorkInspectionRequestFolder ||
     isWirAreaClearanceFormFolder ||
@@ -1351,6 +1503,10 @@ function DocumentManager() {
     isDebitNoteFolder ||
     isStopWorkNoticeFolder ||
     isSafetyCommitteeMeetingAgendaFolder ||
+    isMockDrillObservationReportFolder ||
+    isConstructionChemicalsStockShelfLifeFolder ||
+    isInHouseTestReportRegisterFolder ||
+    isThirdPartyTestReportRegisterFolder ||
     isDefectRepairingRequestFolder;
 
 
@@ -1589,41 +1745,65 @@ function DocumentManager() {
   const uploadInputRef = useRef(null);
 
 
-  const getFileExtension = (nameOrUrl = "") => {
-    const clean = String(nameOrUrl).split("?")[0].split("#")[0];
-    const parts = clean.split(".");
-    return parts.length > 1 ? parts.pop().toLowerCase() : "";
-  };
+  // const getFileExtension = (nameOrUrl = "") => {
+  //   const clean = String(nameOrUrl).split("?")[0].split("#")[0];
+  //   const parts = clean.split(".");
+  //   return parts.length > 1 ? parts.pop().toLowerCase() : "";
+  // };
 
-  const isExcelFile = (fileMeta, fileUrl = "") => {
-    const ext = getFileExtension(fileMeta?.name || fileMeta?.original_filename || fileUrl);
+  // const isExcelFile = (fileMeta, fileUrl = "") => {
+  //   const ext = getFileExtension(fileMeta?.name || fileMeta?.original_filename || fileUrl);
 
-    return ["xls", "xlsx", "xlsm", "xlsb", "csv"].includes(ext);
-  };
+  //   return ["xls", "xlsx", "xlsm", "xlsb", "csv"].includes(ext);
+  // };
 
 
   const handleOpenFile = async (_folderId, fileMeta) => {
     try {
       setApiError("");
 
-      const res = await getDmsFile(fileMeta.id, dmsScope);
-      const fileUrl = res?.data?.file_url || res?.data?.file;
-
-      if (!fileUrl) {
-        toast.error("File URL not found.");
+      if (!fileMeta?.id) {
+        toast.error("File id not found.");
         return;
       }
 
-      if (isExcelFile(fileMeta, fileUrl)) {
-        setExcelPreview({
-          open: true,
-          fileName: fileMeta?.name || res?.data?.name || "Excel file",
-          fileUrl,
+      const res = await getDmsFileOpenLink(fileMeta.id, dmsScope);
+      const data = res?.data || {};
+
+      if (data.open_type === "conversion_pending") {
+        toast("Spreadsheet is being prepared. Please try again shortly.", {
+          icon: "⏳",
         });
         return;
       }
 
-      window.open(fileUrl, "_blank", "noopener,noreferrer");
+      if (data.open_type === "conversion_failed") {
+        const message =
+          data.message ||
+          "Spreadsheet conversion failed. Please contact admin.";
+
+        toast.error(message);
+
+        if (
+          data.fallback_url &&
+          window.confirm(
+            "Google Sheet conversion failed. Do you want to open the original uploaded file instead?"
+          )
+        ) {
+          window.open(data.fallback_url, "_blank", "noopener,noreferrer");
+        }
+
+        return;
+      }
+
+      const url = data.url;
+
+      if (!url) {
+        toast.error("File URL not found.");
+        return;
+      }
+
+      window.open(url, "_blank", "noopener,noreferrer");
     } catch (err) {
       handleApiError(err, "open file");
       toast.error("Unable to open file.");
@@ -1677,6 +1857,7 @@ function DocumentManager() {
       isMomMinutesFolder ||
       isRegistersBoxFilesFolder ||
       isMirFolder ||
+      isMaterialInwardRegisterFolder ||
       isEquipmentInspectionReportFolder ||
       isWirWorkInspectionRequestFolder ||
       isWirAreaClearanceFormFolder ||
@@ -1689,6 +1870,10 @@ function DocumentManager() {
       isDebitNoteFolder ||
       isStopWorkNoticeFolder ||
       isSafetyCommitteeMeetingAgendaFolder ||
+      isMockDrillObservationReportFolder ||
+      isConstructionChemicalsStockShelfLifeFolder ||
+      isInHouseTestReportRegisterFolder ||
+      isThirdPartyTestReportRegisterFolder ||
       isDefectRepairingRequestFolder
     )
       return;
@@ -1740,13 +1925,36 @@ function DocumentManager() {
     if (!value) return "-";
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "-";
-    return date.toLocaleDateString("en-CA");
+    return date.toLocaleDateString("en-GB");
   };
 
   const displayFolderName = (value) => {
     if (value == null) return "";
     return String(value);
   };
+
+  const isCreateTransmittalDisabled =
+    isRegistersBoxFilesFolder ||
+    isMirFolder ||
+    isMaterialInwardRegisterFolder ||
+    isEquipmentInspectionReportFolder ||
+    isWirWorkInspectionRequestFolder ||
+    isWirAreaClearanceFormFolder ||
+    isPeriodicVendorEvaluationFolder ||
+    isDocumentChangeProposalFolder ||
+    isAllDocumentTrackerFolder ||
+    isRequestForInformationFolder ||
+    isContactDirectoryFolder ||
+    isInternalNcrFolder ||
+    isExternalNcrFolder ||
+    isExternalObservationMechanismFolder ||
+    isInHouseTestReportRegisterFolder ||
+    isThirdPartyTestReportRegisterFolder ||
+    isDefectRepairingRequestFolder;
+
+  const showHeaderCreateTransmittalButton =
+    !currentFolder || !isSpecialCreatedFolder;
+
 
   return (
     <div className="p-6">
@@ -1829,32 +2037,22 @@ function DocumentManager() {
             <Folder className="w-4 h-4" />
             <span>{capitalCase("new folder")}</span>
           </button>
-          <button
-            type="button"
-            onClick={handlePrimaryCreateAction}
-            disabled={
-              isRegistersBoxFilesFolder ||
-              isMirFolder ||
-              isEquipmentInspectionReportFolder ||
-              isWirWorkInspectionRequestFolder ||
-              isWirAreaClearanceFormFolder ||
-              isPeriodicVendorEvaluationFolder ||
-              isDocumentChangeProposalFolder ||
-              isAllDocumentTrackerFolder ||
-              isRequestForInformationFolder ||
-              isContactDirectoryFolder ||
-              isInternalNcrFolder ||
-              isExternalNcrFolder ||
-              isExternalObservationMechanismFolder ||
-              isDefectRepairingRequestFolder
-            }
-            className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none"
-          >
-            <Plus size={18} />
-            <span>
-              {specialResourcesLeaf ? capitalCase("create") : capitalCase("create transmittal")}
-            </span>
-          </button>
+
+          {showHeaderCreateTransmittalButton && (
+            <button
+              type="button"
+              onClick={handlePrimaryCreateAction}
+              disabled={isCreateTransmittalDisabled}
+              className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none"
+            >
+              <Plus size={18} />
+              <span>
+                {specialResourcesLeaf
+                  ? capitalCase("create")
+                  : capitalCase("create transmittal")}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1865,8 +2063,16 @@ function DocumentManager() {
           </button>
 
           {isSpecialCreatedFolder && !specialChildFormOpen && (
-
-            <div className="mb-4 flex justify-end">
+            <div className="mb-4 flex items-center justify-between gap-3 flex-wrap">
+              <button
+                type="button"
+                onClick={handlePrimaryCreateAction}
+                disabled={isCreateTransmittalDisabled}
+                className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none"
+              >
+                <Plus size={18} />
+                <span>{capitalCase("create transmittal")}</span>
+              </button>
 
               <div className="inline-flex rounded-lg border border-gray-200 bg-white p-1 shadow-sm">
                 <button
@@ -1897,9 +2103,7 @@ function DocumentManager() {
                   Documents
                 </button>
               </div>
-
             </div>
-
           )}
 
 
@@ -2114,6 +2318,14 @@ function DocumentManager() {
                 />
               )}
 
+              {isMaterialInwardRegisterFolder && (
+                <MaterialInwardRegister
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
               {isEquipmentInspectionReportFolder && <EquipmentInspectionReport />}
 
               {/* {isWirWorkInspectionRequestFolder && <WorkInspectionRequest />} */}
@@ -2210,6 +2422,38 @@ function DocumentManager() {
                 />
               )}
 
+              {isMockDrillObservationReportFolder && (
+                <MockDrillObservationReportRegister
+                  projectOptions={dmsProjects}
+                  onFormOpenChange={setSpecialChildFormOpen}
+                />
+              )}
+
+
+              {isConstructionChemicalsStockShelfLifeFolder && (
+                <ConstructionChemicalsStockShelfLifeRecord
+                  projectOptions={dmsProjects}
+                  storageKey={`construction-chemicals-stock-shelf-life-${currentFolder.id}`}
+                />
+              )}
+
+              {isInHouseTestReportRegisterFolder && (
+                <InHouseTestReportRegister
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
+
+              {isThirdPartyTestReportRegisterFolder && (
+                <ThirdPartyTestReportRegister
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
               {isDefectRepairingRequestFolder && <DRR />}
             </>
           )}
@@ -2286,7 +2530,7 @@ function DocumentManager() {
                       multiple
                       accept={
                         isSpecialCreatedFolder && specialFolderTab === "documents"
-                          ? ".pdf,.xls,.xlsx,.csv"
+                          ? ".pdf,.xls,.xlsx,.csv,.docx"
                           : undefined
                       }
                       className="hidden"
@@ -2308,10 +2552,10 @@ function DocumentManager() {
                     </button>
                   </div>
                 )}
-                <table className="w-full text-sm">
+                <table className="w-full text-sm ">
                   <thead>
                     <tr className="border-b border-gray-200 bg-gray-50/80">
-                      <th className="text-left pl-4 pr-2 py-3 font-medium text-gray-600 w-[6%]">Sr. No.</th>
+                      <th className="text-left pl-4 pr-2 py-3 font-medium text-gray-600 w-[3%]">Sr. No.</th>
                       <th className="text-left pl-2 pr-4 py-3 font-medium text-gray-600 w-[34%]">Name</th>
                       <th className="text-left px-4 py-3 font-medium text-gray-600 w-[18%]">Created By</th>
                       <th className="text-left px-4 py-3 font-medium text-gray-600 w-[16%]">Date</th>
@@ -2325,7 +2569,7 @@ function DocumentManager() {
                     {folders.map((folder, index) => (
                       <tr
                         key={`folder-${folder.id}`}
-                        className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors"
+                        className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors odd:bg-white even:bg-slate-50"
                         onClick={() => openFolder(folder.id)}
                       >
                         <td className="pl-4 pr-2 py-3 text-gray-500">{folder.effectiveSequenceNo ?? folder.sequenceNo ?? index + 1}</td>
@@ -2342,16 +2586,31 @@ function DocumentManager() {
                         <td className="px-4 py-3 text-gray-500">{formatSize(folder.size)}</td>
                         {canEditFolders && (
                           <td className="px-4 py-3 text-gray-500">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openEditFolderModal(folder);
-                              }}
-                              className="text-primary hover:text-primary/80 text-sm font-medium"
-                            >
-                              Edit
-                            </button>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openEditFolderModal(folder);
+                                }}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-orange-200 bg-orange-50 text-primary hover:bg-orange-100"
+                                title="Edit folder"
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteFolder(folder);
+                                }}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-red-200 bg-red-50 text-red-600 hover:bg-red-100"
+                                title="Delete folder"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
                           </td>
                         )}
                       </tr>
@@ -2374,12 +2633,13 @@ function DocumentManager() {
                         <td className="px-4 py-3 text-gray-500">{formatDate(doc.created_at || doc.createdAt)}</td>
                         <td className="px-4 py-3 text-gray-500">{formatSize(doc.size || doc.file_size)}</td>
                         {canEditFolders && <td className="px-4 py-3 text-gray-500">-</td>}
+                        { }
                       </tr>
                     ))}
                     {files.map((file, index) => (
                       <tr
                         key={`file-${file.id}`}
-                        className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors"
+                        className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors odd:bg-white even:bg-slate-50"
                         onClick={() => handleOpenFile(currentFolder.id, file)}
                       >
                         <td className="pl-4 pr-2 py-3 text-gray-500">
@@ -2506,7 +2766,7 @@ function DocumentManager() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-gray-200 bg-gray-50/80">
-                    <th className="text-left pl-4 pr-2 py-3 font-medium text-gray-600 w-[6%]">Sr. No.</th>
+                    <th className="text-left pl-4 pr-2 py-3 font-medium text-gray-600 w-[3%]">Sr. No.</th>
                     <th className="text-left pl-2 pr-4 py-3 font-medium text-gray-600 w-[34%]">Name</th>
                     <th className="text-left px-4 py-3 font-medium text-gray-600 w-[18%]">Created By</th>
                     <th className="text-left px-4 py-3 font-medium text-gray-600 w-[16%]">Date</th>
@@ -2520,10 +2780,10 @@ function DocumentManager() {
                   {dedupedRootFolders.map((folder, index) => (
                     <tr
                       key={folder.id}
-                      className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors"
+                      className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors odd:bg-white even:bg-slate-50"
                       onClick={() => openFolder(folder.id)}
                     >
-                      <td className="pl-4 pr-2 py-3 text-gray-500">
+                      <td className="pl-4 pr-2 py-3 text-gray-500 text-center">
                         {folder.effectiveSequenceNo ?? folder.sequenceNo ?? index + 1}
                       </td>
                       <td className="pl-2 pr-4 py-3">
@@ -2539,16 +2799,31 @@ function DocumentManager() {
                       <td className="px-4 py-3 text-gray-500">{formatSize(folder.size)}</td>
                       {canEditFolders && (
                         <td className="px-4 py-3 text-gray-500">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openEditFolderModal(folder);
-                            }}
-                            className="text-primary hover:text-primary/80 text-sm font-medium"
-                          >
-                            Edit
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditFolderModal(folder);
+                              }}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-orange-200 bg-orange-50 text-primary hover:bg-orange-100"
+                              title="Edit folder"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteFolder(folder);
+                              }}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-red-200 bg-red-50 text-red-600 hover:bg-red-100"
+                              title="Delete folder"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -2693,7 +2968,7 @@ function DocumentManager() {
       )
       }
 
-      <ExcelPreviewModal
+      {/* <ExcelPreviewModal
         open={excelPreview.open}
         fileName={excelPreview.fileName}
         fileUrl={excelPreview.fileUrl}
@@ -2704,7 +2979,7 @@ function DocumentManager() {
             fileUrl: "",
           })
         }
-      />
+      /> */}
     </div >
   );
 }

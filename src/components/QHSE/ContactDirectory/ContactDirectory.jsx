@@ -150,7 +150,7 @@ function SectionFragment({
               placeholder="+91 ..."
             />
           </td>
-          <td className="border-b border-border/60 px-1 py-1.5">
+          {/* <td className="border-b border-border/60 px-1 py-1.5">
             <input
               type="tel"
               value={row.telephone}
@@ -158,7 +158,7 @@ function SectionFragment({
               className={`${inputCls} tabular-nums`}
               placeholder="Landline"
             />
-          </td>
+          </td> */}
           <td className="border-b border-border/60 px-1 py-1.5">
             <input
               type="email"
@@ -168,13 +168,13 @@ function SectionFragment({
               placeholder="name@company.com"
             />
           </td>
-          <td className="border-b border-border/60 px-1 py-1.5">
+          {/* <td className="border-b border-border/60 px-1 py-1.5">
             <AutoTextarea
               value={row.remarks}
               onChange={(value) => updateRow(sectionIndex, rowIndex, "remarks", value)}
               placeholder="Notes..."
             />
-          </td>
+          </td> */}
           <td className="border-b border-border/60 px-2 py-1.5">
             <div className="flex items-center justify-end gap-1">
               <button
@@ -353,15 +353,15 @@ const ContactDirectory = () => {
                   <th className={`min-w-[140px] px-3 py-3 ${tableHeaderCls}`}>
                     Mobile No.
                   </th>
-                  <th className={`min-w-[140px] px-3 py-3 ${tableHeaderCls}`}>
+                  {/* <th className={`min-w-[140px] px-3 py-3 ${tableHeaderCls}`}>
                     Telephone
-                  </th>
+                  </th> */}
                   <th className={`min-w-[200px] px-3 py-3 ${tableHeaderCls}`}>
                     Email ID
                   </th>
-                  <th className={`min-w-[220px] px-3 py-3 ${tableHeaderCls}`}>
+                  {/* <th className={`min-w-[220px] px-3 py-3 ${tableHeaderCls}`}>
                     Remarks
-                  </th>
+                  </th> */}
                   <th className={`w-24 px-3 py-3 text-right ${tableHeaderCls}`}>
                     Actions
                   </th>

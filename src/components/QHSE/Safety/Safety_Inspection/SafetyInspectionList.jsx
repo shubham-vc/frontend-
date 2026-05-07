@@ -77,7 +77,7 @@ const SafetyInspectionList = () => {
     const handleDownloadReport = async (e, id) => {
         e.stopPropagation();
         try {
-            const res = await downloadSafetyReport(id);
+            const res = await downloadSafetyReport(id, { mode: "download" });
             const blob = res?.data;
             if (!blob) return;
             const url = window.URL.createObjectURL(new Blob([blob]));

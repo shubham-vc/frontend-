@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   ChevronDown,
   ChevronRight,
@@ -301,11 +302,17 @@ export default function EscalationMatrix({
                       {row.sr_no}
                     </div>
                     <div className="flex items-center gap-2 px-3 py-4">
-                      {isExpanded ? (
-                        <ChevronDown className="h-4 w-4 shrink-0 text-primary" />
-                      ) : (
-                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-                      )}
+                      <motion.span
+                        animate={{ rotate: isExpanded ? 90 : 0 }}
+                        transition={{ duration: 0.22, ease: "easeOut" }}
+                        className="flex shrink-0"
+                      >
+                        <ChevronRight
+                          className={`h-4 w-4 ${
+                            isExpanded ? "text-primary" : "text-muted-foreground"
+                          }`}
+                        />
+                      </motion.span>
                       <span className="text-sm font-semibold text-foreground">{row.department}</span>
                     </div>
                     {levels.map((level, i) => (
@@ -326,54 +333,79 @@ export default function EscalationMatrix({
                     ))}
                   </div>
 
-                  {isExpanded && (
-                    <div className="border-t border-border bg-muted/20 px-4 py-4 sm:px-6">
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                        {levels.map((level, i) =>
-                          level ? (
-                            <div key={i} className={`rounded-lg border p-4 ${levelColors[i]}`}>
-                              <span
-                                className={`mb-3 inline-flex items-center rounded-full border-0 px-2.5 py-0.5 text-xs font-semibold ${levelBadgeColors[i]}`}
-                              >
-                                Level {i + 1}
-                              </span>
-                              <div className="space-y-2">
-                                <div className="flex items-center gap-2">
-                                  <User className="h-3.5 w-3.5 shrink-0 opacity-80" />
-                                  <span className="text-sm font-semibold">{level.who.name}</span>
-                                </div>
-                                {level.who.email && (
-                                  <div className="flex items-start gap-2">
-                                    <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-70" />
-                                    <span className="break-all text-xs">{level.who.email}</span>
+                  <AnimatePresence initial={false}>
+                    {isExpanded && (
+                      <motion.div
+                        key={`expanded-${row.id}`}
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: "auto", opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{
+                          height: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
+                          opacity: { duration: 0.2, ease: "easeOut" },
+                        }}
+                        className="overflow-hidden"
+                      >
+                        <div className="border-t border-border bg-muted/20 px-4 py-4 sm:px-6">
+                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                            {levels.map((level, i) =>
+                              level ? (
+                                <motion.div
+                                  key={i}
+                                  initial={{ y: -8, opacity: 0 }}
+                                  animate={{ y: 0, opacity: 1 }}
+                                  exit={{ y: -6, opacity: 0 }}
+                                  transition={{ duration: 0.2, delay: i * 0.03, ease: "easeOut" }}
+                                  className={`rounded-lg border p-4 ${levelColors[i]}`}
+                                >
+                                  <span
+                                    className={`mb-3 inline-flex items-center rounded-full border-0 px-2.5 py-0.5 text-xs font-semibold ${levelBadgeColors[i]}`}
+                                  >
+                                    Level {i + 1}
+                                  </span>
+                                  <div className="space-y-2">
+                                    <div className="flex items-center gap-2">
+                                      <User className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                                      <span className="text-sm font-semibold">{level.who.name}</span>
+                                    </div>
+                                    {level.who.email && (
+                                      <div className="flex items-start gap-2">
+                                        <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-70" />
+                                        <span className="break-all text-xs">{level.who.email}</span>
+                                      </div>
+                                    )}
+                                    {level.who.phone && (
+                                      <div className="flex items-center gap-2">
+                                        <Phone className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                                        <span className="text-xs tabular-nums">{level.who.phone}</span>
+                                      </div>
+                                    )}
+                                    <div className="mt-2 border-t border-current/15 pt-2">
+                                      <p className="text-xs font-semibold text-primary">Trigger:</p>
+                                      <p className="mt-0.5 text-xs leading-relaxed opacity-90">
+                                        {level.trigger || "—"}
+                                      </p>
+                                    </div>
                                   </div>
-                                )}
-                                {level.who.phone && (
-                                  <div className="flex items-center gap-2">
-                                    <Phone className="h-3.5 w-3.5 shrink-0 opacity-70" />
-                                    <span className="text-xs tabular-nums">{level.who.phone}</span>
-                                  </div>
-                                )}
-                                <div className="mt-2 border-t border-current/15 pt-2">
-                                  <p className="text-xs font-semibold text-primary">Trigger:</p>
-                                  <p className="mt-0.5 text-xs leading-relaxed opacity-90">
-                                    {level.trigger || "—"}
-                                  </p>
-                                </div>
-                              </div>
-                            </div>
-                          ) : (
-                            <div
-                              key={i}
-                              className="flex min-h-[120px] items-center justify-center rounded-lg border border-dashed border-border bg-muted/10 p-4"
-                            >
-                              <span className="text-xs text-muted-foreground">Not configured</span>
-                            </div>
-                          )
-                        )}
-                      </div>
-                    </div>
-                  )}
+                                </motion.div>
+                              ) : (
+                                <motion.div
+                                  key={i}
+                                  initial={{ y: -8, opacity: 0 }}
+                                  animate={{ y: 0, opacity: 1 }}
+                                  exit={{ y: -6, opacity: 0 }}
+                                  transition={{ duration: 0.2, delay: i * 0.03, ease: "easeOut" }}
+                                  className="flex min-h-[120px] items-center justify-center rounded-lg border border-dashed border-border bg-muted/10 p-4"
+                                >
+                                  <span className="text-xs text-muted-foreground">Not configured</span>
+                                </motion.div>
+                              )
+                            )}
+                          </div>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               );
             })}

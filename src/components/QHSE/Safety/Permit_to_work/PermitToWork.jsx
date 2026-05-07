@@ -9,10 +9,12 @@ import {
   getPTWTemplate,
   submitPermit,
   updatePermit,
+  permitWorkflowAction,
   getUsersByProject,
   getUsersByOrganization,
   resolveActiveProjectId,
   resolveCurrentUserDisplayName,
+  resolveCurrentUserId,
   resolveOrgId,
 } from "../../../../api";
 
@@ -29,6 +31,7 @@ function PermitToWork() {
   const [formData, setFormData] = useState({});
   const [checklistAnswers, setChecklistAnswers] = useState([]);
   const [stageAssignments, setStageAssignments] = useState([]);
+  const [initialAssignRole, setInitialAssignRole] = useState("");
   const [organizationUsers, setOrganizationUsers] = useState([]);
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
@@ -36,9 +39,16 @@ function PermitToWork() {
   const [loadingPermit, setLoadingPermit] = useState(false);
   const [loadingLocation, setLoadingLocation] = useState(false);
 
+  // Permit Statement
+  const [permitDetail, setPermitDetail] = useState(null);
+  const [actionRemarks, setActionRemarks] = useState("");
+  const [nextAssigneeUserId, setNextAssigneeUserId] = useState("");
+
   const projectId = resolveActiveProjectId?.() || null;
   const organizationId = resolveOrgId?.() || null;
   const currentUserDisplayName = resolveCurrentUserDisplayName?.() || "";
+
+  const currentUserId = resolveCurrentUserId?.() || null;
 
   const normalizeUsers = (users) => {
     return (users || []).map((u) => ({
@@ -55,6 +65,103 @@ function PermitToWork() {
         "",
     }));
   };
+
+
+  const normalizeRole = (role = "") =>
+    String(role || "")
+      .toLowerCase()
+      .replaceAll("_", " ")
+      .replaceAll("-", " ")
+      .trim();
+
+  const getCurrentUserRoleName = () => {
+    try {
+      const raw = localStorage.getItem("USER_DATA");
+      const user = raw && raw !== "undefined" ? JSON.parse(raw) : null;
+
+      return (
+        user?.role ||
+        user?.role_name ||
+        user?.user_role ||
+        user?.designation ||
+        localStorage.getItem("ROLE") ||
+        ""
+      );
+    } catch {
+      return localStorage.getItem("ROLE") || "";
+    }
+  };
+
+  const currentUserRoleName = getCurrentUserRoleName();
+
+  const isCurrentUserSupervisor = () =>
+    normalizeRole(currentUserRoleName).includes("supervisor");
+
+  const getInitialAssignRoleOptions = () => {
+    // Flow 3: supervisor raises PTW and assigns directly to checker
+    if (isCurrentUserSupervisor()) {
+      return ["Checker"];
+    }
+
+    // Flow 1 or Flow 2: maker raises PTW
+    return ["Checker", "Supervisor"];
+  };
+
+  const findFlowByCode = (code) => {
+    return (templateDetail?.flow_options || []).find(
+      (x) => String(x?.approval_flow?.code) === String(code)
+    )?.approval_flow;
+  };
+
+  const getFirstStage = (flow) => {
+    return (flow?.stages || []).sort((a, b) => a.sort_order - b.sort_order)[0];
+  };
+
+  const resolveFlowForInitialAssignment = (assignRole) => {
+    const role = normalizeRole(assignRole);
+
+    // Supervisor creates PTW -> assign directly to checker final
+    if (isCurrentUserSupervisor() && role.includes("checker")) {
+      return findFlowByCode("ptw_flow_checker_final_only");
+    }
+
+    // Maker creates PTW -> assign to checker -> checker/supervisor/checker flow
+    if (role.includes("checker")) {
+      return findFlowByCode("ptw_flow_checker_supervisor_checker");
+    }
+
+    // Maker creates PTW -> assign to supervisor -> supervisor/checker flow
+    if (role.includes("supervisor")) {
+      return findFlowByCode("ptw_flow_supervisor_checker");
+    }
+
+    return null;
+  };
+
+  const applyInitialAssignmentRole = (assignRole) => {
+    setInitialAssignRole(assignRole);
+
+    const flow = resolveFlowForInitialAssignment(assignRole);
+    const firstStage = getFirstStage(flow);
+
+    if (!flow || !firstStage) {
+      setSelectedFlowId("");
+      setStageAssignments([]);
+      toast.error("No approval flow configured for this assignment path.");
+      return;
+    }
+
+    setSelectedFlowId(String(flow.id));
+    setStageAssignments([
+      {
+        flow_stage_id: firstStage.id,
+        assigned_user_id: "",
+        assigned_user_name: "",
+        assigned_role_name: firstStage.role_name || assignRole,
+      },
+    ]);
+  };
+
 
   useEffect(() => {
     const run = async () => {
@@ -111,15 +218,22 @@ function PermitToWork() {
     const flowLink = (template?.flow_options || []).find(
       (x) => String(x?.approval_flow?.id) === String(flowId)
     );
-    const stages = flowLink?.approval_flow?.stages || [];
 
-    return stages.map((stage) => ({
-      flow_stage_id: stage.id,
-      assigned_user_id: "",
-      assigned_user_name: "",
-      assigned_role_name: stage.role_name || "",
-    }));
+    const stages = flowLink?.approval_flow?.stages || [];
+    const firstStage = stages.sort((a, b) => a.sort_order - b.sort_order)[0];
+
+    if (!firstStage) return [];
+
+    return [
+      {
+        flow_stage_id: firstStage.id,
+        assigned_user_id: "",
+        assigned_user_name: "",
+        assigned_role_name: firstStage.role_name || "",
+      },
+    ];
   };
+
 
   const isLocationField = (fieldDefinition = {}, key = "") => {
     const keyText = String(key || "").toLowerCase();
@@ -239,13 +353,14 @@ function PermitToWork() {
           initialFormData
         );
 
-        setSelectedFlowId(String(defaultFlow || ""));
+        setSelectedFlowId("");
+        setInitialAssignRole("");
         setFormData({
           ...initialFormData,
           ...systemDefaults,
         });
         setChecklistAnswers(buildInitialChecklistAnswers());
-        setStageAssignments(buildInitialStageAssignments(defaultFlow, detail));
+        setStageAssignments([]);
       } catch (err) {
         toast.error(err?.response?.data?.detail || "Failed to load template details.");
       } finally {
@@ -256,10 +371,6 @@ function PermitToWork() {
     run();
   }, [selectedTemplateId]);
 
-  useEffect(() => {
-    if (!selectedFlowId || !templateDetail) return;
-    setStageAssignments(buildInitialStageAssignments(selectedFlowId, templateDetail));
-  }, [selectedFlowId, templateDetail]);
 
   useEffect(() => {
     if (!permitId) return;
@@ -270,6 +381,7 @@ function PermitToWork() {
       try {
         const res = await getPermit(permitId);
         const permit = res?.data;
+        setPermitDetail(permit);
 
         const templateId = permit?.template?.id;
         const flowId = permit?.selected_flow?.id;
@@ -286,14 +398,17 @@ function PermitToWork() {
         setSelectedFlowId(String(flowId || ""));
         setFormData(permit?.form_data || {});
         setChecklistAnswers(permit?.checklist_response || []);
-        setStageAssignments(
-          (permit?.stage_assignments || []).map((row) => ({
-            flow_stage_id: row?.flow_stage?.id,
-            assigned_user_id: row?.assigned_user_id || "",
-            assigned_user_name: row?.assigned_user_name || "",
-            assigned_role_name: row?.assigned_role_name || "",
-          }))
-        );
+        const mappedAssignments = (permit?.stage_assignments || []).map((row) => ({
+          flow_stage_id: row?.flow_stage?.id,
+          assigned_user_id: row?.assigned_user_id || "",
+          assigned_user_name: row?.assigned_user_name || "",
+          assigned_role_name: row?.assigned_role_name || row?.flow_stage?.role_name || "",
+        }));
+
+        setStageAssignments(mappedAssignments);
+
+        const firstAssignment = mappedAssignments[0];
+        setInitialAssignRole(firstAssignment?.assigned_role_name || "");
       } catch (err) {
         toast.error(err?.response?.data?.detail || err?.message || "Failed to load permit.");
       } finally {
@@ -350,10 +465,10 @@ function PermitToWork() {
       prev.map((row) =>
         row.flow_stage_id === flowStageId
           ? {
-              ...row,
-              assigned_user_id: user?.id || "",
-              assigned_user_name: user?.name || "",
-            }
+            ...row,
+            assigned_user_id: user?.id || "",
+            assigned_user_name: user?.name || "",
+          }
           : row
       )
     );
@@ -363,7 +478,8 @@ function PermitToWork() {
     const nextErrors = {};
 
     if (!selectedTemplateId) nextErrors.template = "Template is required.";
-    if (!selectedFlowId) nextErrors.selectedFlow = "Approval flow is required.";
+    if (!initialAssignRole) nextErrors.initialAssignRole = "Assign To Role is required.";
+    if (!selectedFlowId) nextErrors.selectedFlow = "Approval flow could not be resolved.";
 
     (templateDetail?.fields_config || []).forEach((row) => {
       const fd = row.field_definition || {};
@@ -447,7 +563,12 @@ function PermitToWork() {
       let createRes = null;
 
       if (id) {
-        updateRes = await updatePermit(id, payload);
+        const editableStatuses = ["draft", "rejected"];
+        const status = String(permitDetail?.current_status || "draft").toLowerCase();
+
+        if (editableStatuses.includes(status)) {
+          updateRes = await updatePermit(id, payload);
+        }
       } else {
         createRes = await createPermit(payload);
         id = createRes?.data?.id;
@@ -594,6 +715,98 @@ function PermitToWork() {
     );
   };
 
+
+  const getSelectedFlowStages = () => {
+    const flowLink = (templateDetail?.flow_options || []).find(
+      (x) => String(x?.approval_flow?.id) === String(selectedFlowId)
+    );
+    return flowLink?.approval_flow?.stages || [];
+  };
+
+  const isCurrentAssignee =
+    permitDetail?.current_status === "in_review" &&
+    Number(permitDetail?.current_assignee_id) === Number(currentUserId);
+
+  const nextStage = permitDetail?.next_stage_config || null;
+
+  const getNextStageUsers = () => {
+    if (!nextStage?.role_name) return [];
+    return getUsersForStage(nextStage.role_name);
+  };
+
+  const getSelectedNextAssignee = () => {
+    return organizationUsers.find(
+      (u) => String(u.id) === String(nextAssigneeUserId)
+    );
+  };
+
+  const handleApprovePermit = async () => {
+    if (!permitId) return;
+
+    const payload = {
+      action: "approve",
+      remarks: actionRemarks || "",
+    };
+
+    if (nextStage) {
+      if (!nextAssigneeUserId) {
+        toast.error(`Please select next ${nextStage.role_name || "assignee"}.`);
+        return;
+      }
+
+      const user = getSelectedNextAssignee();
+
+      payload.next_assignee = {
+        assigned_user_id: Number(user?.id),
+        assigned_user_name: user?.name || "",
+        assigned_role_name: nextStage.role_name || "",
+      };
+    }
+
+    setSaving(true);
+    try {
+      await permitWorkflowAction(permitId, payload);
+      toast.success(nextStage ? "PTW moved to next stage." : "PTW approved successfully.");
+      navigate("/safety/permit-to-work");
+    } catch (err) {
+      toast.error(
+        err?.response?.data?.detail ||
+        JSON.stringify(err?.response?.data || {}) ||
+        "Approval failed."
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRejectPermit = async () => {
+    if (!permitId) return;
+
+    if (!actionRemarks.trim()) {
+      toast.error("Rejection remarks are required.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await permitWorkflowAction(permitId, {
+        action: "reject",
+        remarks: actionRemarks,
+      });
+      toast.success("PTW rejected and sent back to creator.");
+      navigate("/safety/permit-to-work");
+    } catch (err) {
+      toast.error(
+        err?.response?.data?.detail ||
+        JSON.stringify(err?.response?.data || {}) ||
+        "Reject failed."
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="mx-auto max-w-6xl px-4 py-8">
@@ -636,7 +849,7 @@ function PermitToWork() {
               {errors.template && <p className="mt-1 text-sm text-red-500">{errors.template}</p>}
             </div>
 
-            <div>
+            {/* <div>
               <label className="font-semibold">Approval Flow</label>
               <select
                 value={selectedFlowId}
@@ -654,7 +867,24 @@ function PermitToWork() {
               {errors.selectedFlow && (
                 <p className="mt-1 text-sm text-red-500">{errors.selectedFlow}</p>
               )}
+            </div> */}
+
+            {/* For read Only */}
+            {/* <input type="hidden" value={selectedFlowId || ""} readOnly /> */}
+
+            {/* For debugging */}
+            <div>
+              <label className="font-semibold">Approval Flow</label>
+              <div className="mt-2 rounded-lg border bg-gray-50 p-2 text-sm text-gray-600">
+                {selectedFlowId
+                  ? "Selected automatically after Assign To selection"
+                  : "Will be selected after Assign To selection"}
+              </div>
+              {errors.selectedFlow && (
+                <p className="mt-1 text-sm text-red-500">{errors.selectedFlow}</p>
+              )}
             </div>
+
           </div>
 
           <div className="mt-8">
@@ -735,39 +965,39 @@ function PermitToWork() {
 
                       <div className="px-5 py-5">
                         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                        {(q.options || []).map((opt, idx) => {
-                          const value = typeof opt === "object" ? opt.value : opt;
-                          const selected = answerRow.answer === value;
-                          return (
-                            <button
-                              key={`${q.id}-${idx}-${value}`}
-                              type="button"
-                              onClick={() =>
-                                handleChecklistAnswerChange(q.id, "answer", value)
-                              }
-                              className={[
-                                "group rounded-2xl border px-4 py-3 text-left transition-all duration-150",
-                                selected
-                                  ? "border-orange-400 bg-orange-500 text-white shadow-md shadow-orange-100"
-                                  : "border-gray-200 bg-white text-gray-700 hover:border-orange-300 hover:bg-orange-50",
-                              ].join(" ")}
-                            >
-                              <div className="flex items-center justify-between gap-3">
-                                <span className="text-sm font-semibold">{value}</span>
-                                <span
-                                  className={[
-                                    "flex h-5 w-5 items-center justify-center rounded-full border text-[11px] font-bold transition-colors",
-                                    selected
-                                      ? "border-white/70 bg-white text-orange-600"
-                                      : "border-gray-300 text-transparent group-hover:border-orange-300",
-                                  ].join(" ")}
-                                >
-                                  ✓
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })}
+                          {(q.options || []).map((opt, idx) => {
+                            const value = typeof opt === "object" ? opt.value : opt;
+                            const selected = answerRow.answer === value;
+                            return (
+                              <button
+                                key={`${q.id}-${idx}-${value}`}
+                                type="button"
+                                onClick={() =>
+                                  handleChecklistAnswerChange(q.id, "answer", value)
+                                }
+                                className={[
+                                  "group rounded-2xl border px-4 py-3 text-left transition-all duration-150",
+                                  selected
+                                    ? "border-orange-400 bg-orange-500 text-white shadow-md shadow-orange-100"
+                                    : "border-gray-200 bg-white text-gray-700 hover:border-orange-300 hover:bg-orange-50",
+                                ].join(" ")}
+                              >
+                                <div className="flex items-center justify-between gap-3">
+                                  <span className="text-sm font-semibold">{value}</span>
+                                  <span
+                                    className={[
+                                      "flex h-5 w-5 items-center justify-center rounded-full border text-[11px] font-bold transition-colors",
+                                      selected
+                                        ? "border-white/70 bg-white text-orange-600"
+                                        : "border-gray-300 text-transparent group-hover:border-orange-300",
+                                    ].join(" ")}
+                                  >
+                                    ✓
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })}
                         </div>
 
                         {q.photo_required && (
@@ -776,15 +1006,15 @@ function PermitToWork() {
                               <label className="text-sm font-semibold text-gray-800">Photo URL</label>
                               <span className="text-xs text-gray-400">Required evidence</span>
                             </div>
-                          <input
-                            type="text"
-                            value={answerRow.photo_url || ""}
-                            onChange={(e) =>
-                              handleChecklistAnswerChange(q.id, "photo_url", e.target.value)
-                            }
-                            className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm outline-none transition focus:border-orange-400 focus:bg-white"
-                            placeholder="Enter photo URL"
-                          />
+                            <input
+                              type="text"
+                              value={answerRow.photo_url || ""}
+                              onChange={(e) =>
+                                handleChecklistAnswerChange(q.id, "photo_url", e.target.value)
+                              }
+                              className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm outline-none transition focus:border-orange-400 focus:bg-white"
+                              placeholder="Enter photo URL"
+                            />
                           </div>
                         )}
                       </div>
@@ -796,83 +1026,166 @@ function PermitToWork() {
           </div>
 
           <div className="mt-10">
-            <h2 className="mb-4 text-lg font-semibold">Stage Assignments</h2>
+            <h2 className="mb-4 text-lg font-semibold">Assign Permit To</h2>
 
-            {stageAssignments.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-3 text-sm text-gray-500">
-                No stages configured.
-              </p>
-            ) : (
-              <div className="space-y-4">
-                {(stageAssignments || []).map((row) => {
-                  const flowLink = (templateDetail?.flow_options || []).find(
-                    (x) => String(x?.approval_flow?.id) === String(selectedFlowId)
-                  );
-                  const stage = (flowLink?.approval_flow?.stages || []).find(
-                    (s) => s.id === row.flow_stage_id
-                  );
-                  const usersForStage = getUsersForStage(stage?.role_name);
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="rounded-xl border p-4">
+                <label className="font-semibold">Assign To Role</label>
 
-                  console.log("All users:", organizationUsers);
-                  console.log("Stage role:", stage?.role_name);
+                <select
+                  value={initialAssignRole}
+                  onChange={(e) => applyInitialAssignmentRole(e.target.value)}
+                  className="mt-2 w-full rounded-lg border p-2"
+                >
+                  <option value="">Select role</option>
+                  {getInitialAssignRoleOptions().map((role) => (
+                    <option key={role} value={role}>
+                      {role}
+                    </option>
+                  ))}
+                </select>
 
-                  return (
-                    <div key={row.flow_stage_id} className="rounded-xl border p-4">
-                      <p className="font-medium">{stage?.stage_label || row.assigned_role_name}</p>
-                      <p className="mb-2 text-sm text-gray-500">
-                        Role: {stage?.role_name || row.assigned_role_name}
-                      </p>
+                {errors.initialAssignRole && (
+                  <p className="mt-1 text-sm text-red-500">
+                    {errors.initialAssignRole}
+                  </p>
+                )}
 
-                      <select
-                        value={row.assigned_user_id || ""}
-                        onChange={(e) =>
-                          handleStageAssignmentUserChange(row.flow_stage_id, e.target.value)
-                        }
-                        className="w-full rounded-lg border p-2"
-                      >
-                        <option value="">Select user</option>
-                        {usersForStage.length === 0 ? (
-                          <option disabled>No users available for this role</option>
-                        ) : (
-                          usersForStage.map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.name}
-                            </option>
-                          ))
-                        )}
-                      </select>
-
-                      {errors[`stage_${row.flow_stage_id}`] && (
-                        <p className="mt-1 text-sm text-red-500">
-                          {errors[`stage_${row.flow_stage_id}`]}
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
+                {selectedFlowId && (
+                  <p className="mt-2 text-xs text-gray-500">
+                    Flow selected automatically based on creator role and assigned role.
+                  </p>
+                )}
               </div>
-            )}
+
+              <div className="rounded-xl border p-4">
+                <label className="font-semibold">Assign To User</label>
+
+                <select
+                  value={stageAssignments?.[0]?.assigned_user_id || ""}
+                  onChange={(e) =>
+                    handleStageAssignmentUserChange(
+                      stageAssignments?.[0]?.flow_stage_id,
+                      e.target.value
+                    )
+                  }
+                  disabled={!initialAssignRole || stageAssignments.length === 0}
+                  className="mt-2 w-full rounded-lg border p-2"
+                >
+                  <option value="">Select user</option>
+
+                  {getUsersForStage(initialAssignRole).length === 0 ? (
+                    <option disabled>No users available for this role</option>
+                  ) : (
+                    getUsersForStage(initialAssignRole).map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name}
+                      </option>
+                    ))
+                  )}
+                </select>
+
+                {stageAssignments?.[0]?.flow_stage_id &&
+                  errors[`stage_${stageAssignments[0].flow_stage_id}`] && (
+                    <p className="mt-1 text-sm text-red-500">
+                      {errors[`stage_${stageAssignments[0].flow_stage_id}`]}
+                    </p>
+                  )}
+              </div>
+            </div>
           </div>
 
-          <div className="mt-10 flex gap-3">
-            <button
-              type="button"
-              onClick={handleSaveDraft}
-              disabled={saving}
-              className="rounded-lg border px-4 py-2 font-medium"
-            >
-              {saving ? "Saving..." : "Save Draft"}
-            </button>
 
-            <button
-              type="button"
-              onClick={handleSubmitPermit}
-              disabled={saving}
-              className="rounded-lg bg-orange-500 px-4 py-2 font-medium text-white"
-            >
-              {saving ? "Submitting..." : "Submit Permit"}
-            </button>
-          </div>
+          {isCurrentAssignee && (
+            <div className="mt-10 rounded-2xl border border-blue-200 bg-blue-50 p-5">
+              <h2 className="mb-2 text-lg font-semibold text-blue-900">
+                Approval Action
+              </h2>
+
+              <p className="mb-4 text-sm text-blue-700">
+                Current Stage:{" "}
+                <strong>{permitDetail?.current_stage_config?.stage_label || permitDetail?.current_stage}</strong>
+              </p>
+
+              {nextStage ? (
+                <div className="mb-4">
+                  <label className="font-semibold">
+                    Assign next stage to {nextStage.role_name}
+                  </label>
+
+                  <select
+                    value={nextAssigneeUserId}
+                    onChange={(e) => setNextAssigneeUserId(e.target.value)}
+                    className="mt-2 w-full rounded-lg border p-2"
+                  >
+                    <option value="">Select {nextStage.role_name}</option>
+                    {getNextStageUsers().map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <p className="mb-4 rounded-lg bg-white px-3 py-2 text-sm text-green-700">
+                  This is the final approval stage.
+                </p>
+              )}
+
+              <div className="mb-4">
+                <label className="font-semibold">Remarks</label>
+                <textarea
+                  value={actionRemarks}
+                  onChange={(e) => setActionRemarks(e.target.value)}
+                  className="mt-2 w-full rounded-lg border p-2"
+                  rows={3}
+                  placeholder="Enter approval/rejection remarks"
+                />
+              </div>
+
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={handleApprovePermit}
+                  disabled={saving}
+                  className="rounded-lg bg-green-600 px-4 py-2 font-medium text-white"
+                >
+                  {nextStage ? "Approve & Forward" : "Final Approve"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleRejectPermit}
+                  disabled={saving}
+                  className="rounded-lg bg-red-600 px-4 py-2 font-medium text-white"
+                >
+                  Reject
+                </button>
+              </div>
+            </div>
+          )}
+
+          {(!permitDetail || ["draft", "rejected"].includes(String(permitDetail?.current_status || "draft").toLowerCase())) && (
+            <div className="mt-10 flex gap-3">
+              <button
+                type="button"
+                onClick={handleSaveDraft}
+                disabled={saving}
+                className="rounded-lg border px-4 py-2 font-medium"
+              >
+                {saving ? "Saving..." : "Save Draft"}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSubmitPermit}
+                disabled={saving}
+                className="rounded-lg bg-orange-500 px-4 py-2 font-medium text-white"
+              >
+                {saving ? "Submitting..." : "Submit Permit"}
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

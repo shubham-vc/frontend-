@@ -1,54 +1,70 @@
 import { useMemo, useState } from "react";
-import { ClipboardList, FileText, FolderOpen, Filter } from "lucide-react";
+import { ClipboardList, FileText, FolderOpen, Filter, Plus, X } from "lucide-react";
 
-const SAMPLE_TRACKER_ROWS = [
-  {
-    id: "sample-tracker-1",
-    document_type: "Prerequisite",
-    description: "All Document Submission Tracker",
-    planned_submission_date: "2025-03-01",
-    pdf_submission_date: "2025-03-03",
-    draft_cleared_date: "2025-03-05",
-    joint_review_date: "2025-03-06",
-    hard_copy_submission_date: "2025-03-07",
-    status: "B",
-    released_date: "2025-03-07",
-    remarks: "-",
-  },
-  {
-    id: "sample-tracker-2",
-    document_type: "Prerequisite",
-    description: "Organization Chart",
-    planned_submission_date: "2025-03-07",
-    pdf_submission_date: "2025-03-10",
-    draft_cleared_date: "2025-03-12",
-    joint_review_date: "2025-03-13",
-    hard_copy_submission_date: "2025-03-14",
-    status: "B",
-    released_date: "2025-03-14",
-    remarks: "-",
-  },
-  {
-    id: "sample-tracker-3",
-    document_type: "Project Plan",
-    description: "Project Quality Plan",
-    planned_submission_date: "2025-03-15",
-    pdf_submission_date: "2025-03-15",
-    draft_cleared_date: "2025-03-17",
-    joint_review_date: "2025-03-17",
-    hard_copy_submission_date: "",
-    status: "B",
-    released_date: "2025-03-17",
-    remarks: "Cleared",
-  },
+// const SAMPLE_TRACKER_ROWS = [
+//   {
+//     id: "sample-tracker-1",
+//     document_type: "Prerequisite",
+//     description: "All Document Submission Tracker",
+//     planned_submission_date: "2025-03-01",
+//     pdf_submission_date: "2025-03-03",
+//     draft_cleared_date: "2025-03-05",
+//     joint_review_date: "2025-03-06",
+//     hard_copy_submission_date: "2025-03-07",
+//     status: "B",
+//     released_date: "2025-03-07",
+//     remarks: "-",
+//   },
+//   {
+//     id: "sample-tracker-2",
+//     document_type: "Prerequisite",
+//     description: "Organization Chart",
+//     planned_submission_date: "2025-03-07",
+//     pdf_submission_date: "2025-03-10",
+//     draft_cleared_date: "2025-03-12",
+//     joint_review_date: "2025-03-13",
+//     hard_copy_submission_date: "2025-03-14",
+//     status: "B",
+//     released_date: "2025-03-14",
+//     remarks: "-",
+//   },
+//   {
+//     id: "sample-tracker-3",
+//     document_type: "Project Plan",
+//     description: "Project Quality Plan",
+//     planned_submission_date: "2025-03-15",
+//     pdf_submission_date: "2025-03-15",
+//     draft_cleared_date: "2025-03-17",
+//     joint_review_date: "2025-03-17",
+//     hard_copy_submission_date: "",
+//     status: "B",
+//     released_date: "2025-03-17",
+//     remarks: "Cleared",
+//   },
+// ];
+
+
+const STATUS_OPTIONS = [
+  { value: "A", label: "A - Approved" },
+  { value: "B", label: "B - Approved with comment" },
+  { value: "C", label: "C - Rejected with comments" },
+  { value: "D", label: "D - Rejected" },
 ];
+
+function getStatusLabel(value) {
+  const code = String(value || "").trim().toUpperCase();
+  const found = STATUS_OPTIONS.find((item) => item.value === code);
+  return found?.label || code || "-";
+}
+
 
 function formatDate(value) {
   if (!value) return "-";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleDateString("en-CA");
+  return date.toLocaleDateString("en-GB");
 }
+
 
 function getDocumentTypeLabel(doc) {
   return (
@@ -71,15 +87,58 @@ function getDescription(doc) {
   );
 }
 
+
+function createEmptyTrackerRow(documentTypeFilter = "all") {
+  return {
+    id: `manual-tracker-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+    isManual: true,
+    document_type: documentTypeFilter !== "all" ? documentTypeFilter : "",
+    description: "",
+    planned_submission_date: "",
+    pdf_submission_date: "",
+    draft_cleared_date: "",
+    joint_review_date: "",
+    status: "",
+    released_date: "",
+    remarks: "",
+  };
+}
+
+
+
+
 export default function AllDocumentTracker({
   folderName = "All Document Tracker - Civil Works",
   documents = [],
 }) {
+  const [manualRows, setManualRows] = useState([]);
+  const [documentTypeFilter, setDocumentTypeFilter] = useState("all");
+
+
   const actualRows = Array.isArray(documents) ? documents : [];
-  const sourceRows = actualRows.length > 0 ? actualRows : SAMPLE_TRACKER_ROWS;
+  // const baseRows = actualRows.length > 0 ? actualRows : SAMPLE_TRACKER_ROWS;
+  const sourceRows = [...actualRows, ...manualRows];
   const isUsingSampleRows = actualRows.length === 0;
 
-  const [documentTypeFilter, setDocumentTypeFilter] = useState("all");
+
+  const handleAddRow = () => {
+    setManualRows((prev) => [
+      ...prev,
+      createEmptyTrackerRow(documentTypeFilter),
+    ]);
+  };
+
+  const handleManualRowChange = (rowId, field, value) => {
+    setManualRows((prev) =>
+      prev.map((row) =>
+        row.id === rowId ? { ...row, [field]: value } : row
+      )
+    );
+  };
+
+  const handleDeleteManualRow = (rowId) => {
+    setManualRows((prev) => prev.filter((row) => row.id !== rowId));
+  };
 
   const documentTypeOptions = useMemo(() => {
     const values = Array.from(
@@ -155,61 +214,201 @@ export default function AllDocumentTracker({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="min-w-[1650px] w-full text-sm">
+            <table className="min-w-[1850px] w-full text-sm">
               <thead>
-                <tr className="bg-gray-50/80 text-left">
-                  <th className="px-4 py-3 font-semibold text-gray-600">Sl. No.</th>
-                  <th className="px-4 py-3 font-semibold text-gray-600">Document Type</th>
-                  <th className="px-4 py-3 font-semibold text-gray-600">Description of Submission</th>
-                  <th className="px-4 py-3 font-semibold text-gray-600">Planned Submission Date</th>
-                  <th className="px-4 py-3 font-semibold text-gray-600">Pdf Submission (Date)</th>
-                  <th className="px-4 py-3 font-semibold text-gray-600">
-                    Draft cleared prior to Submission to PMC (Date)
+                <tr className="bg-gray-50/80 text-left ">
+                  <th className="px-4 py-3 font-semibold text-gray-800">Sl. No.</th>
+                  <th className="px-4 py-3 font-semibold text-gray-800">Document Type</th>
+                  <th className="px-4 py-3 font-semibold text-gray-800">Description of Submission</th>
+                  <th className="px-4 py-3 font-semibold text-gray-800">Planned Submission Date</th>
+                  <th className="px-4 py-3 font-semibold text-gray-800">Submission Date</th>
+                  <th className="px-4 py-3 font-semibold text-gray-800">
+                    Approved by PMC
                   </th>
-                  <th className="px-4 py-3 font-semibold text-gray-600">
-                    Joint Review by PMC & HIP (Date)
+                  <th className="px-4 py-3 font-semibold text-gray-800">
+                    Approved by HIP
                   </th>
-                  <th className="px-4 py-3 font-semibold text-gray-600">Hard Copy Submission</th>
-                  <th className="px-4 py-3 font-semibold text-gray-600">Status</th>
-                  <th className="px-4 py-3 font-semibold text-gray-600">Status released (Date)</th>
-                  <th className="px-4 py-3 font-semibold text-gray-600">Remarks</th>
+                  {/* <th className="px-4 py-3 font-semibold text-gray-800">Hard Copy Submission</th> */}
+                  <th className="px-4 py-3 font-semibold text-gray-800 text-center min-w-[240px]">
+                    Status
+                  </th>
+                  <th className="px-4 py-3 font-semibold text-gray-800">Status released (Date)</th>
+                  <th className="px-4 py-3 font-semibold text-gray-800 text-center min-w-[90px]">
+                    Action
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((doc, index) => (
                   <tr
                     key={doc.id || `${getDescription(doc)}-${index}`}
-                    className="border-t border-gray-100 hover:bg-orange-50/30"
+                    className="border-t border-gray-100 hover:bg-orange-50/30 odd:bg-white even:bg-slate-50"
                   >
-                    <td className="px-4 py-3 text-gray-700">{index + 1}</td>
-                    <td className="px-4 py-3 text-gray-800">{getDocumentTypeLabel(doc)}</td>
-                    <td className="px-4 py-3 text-gray-800">{getDescription(doc)}</td>
-                    <td className="px-4 py-3 text-gray-700">
-                      {formatDate(doc.planned_submission_date || doc.plannedSubmissionDate)}
+                    <td className="px-4 py-3 text-gray-700 text-center">{index + 1}</td>
+
+                    <td className="px-4 py-3 text-gray-800">
+                      {doc.isManual ? (
+                        <input
+                          type="text"
+                          value={doc.document_type}
+                          onChange={(e) =>
+                            handleManualRowChange(doc.id, "document_type", e.target.value)
+                          }
+                          placeholder="Document type"
+                          className="w-full rounded-md border border-gray-200 px-2 py-1.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/20"
+                        />
+                      ) : (
+                        getDocumentTypeLabel(doc)
+                      )}
                     </td>
-                    <td className="px-4 py-3 text-gray-700">
-                      {formatDate(doc.pdf_submission_date || doc.pdfSubmissionDate || doc.created_at)}
+
+                    <td className="px-4 py-3 text-gray-800">
+                      {doc.isManual ? (
+                        <input
+                          type="text"
+                          value={doc.description}
+                          onChange={(e) =>
+                            handleManualRowChange(doc.id, "description", e.target.value)
+                          }
+                          placeholder="Description"
+                          className="w-full rounded-md border border-gray-200 px-2 py-1.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/20"
+                        />
+                      ) : (
+                        getDescription(doc)
+                      )}
                     </td>
+
                     <td className="px-4 py-3 text-gray-700">
-                      {formatDate(doc.draft_cleared_date || doc.draftClearedDate)}
+                      {doc.isManual ? (
+                        <input
+                          type="date"
+                          value={doc.planned_submission_date}
+                          onChange={(e) =>
+                            handleManualRowChange(doc.id, "planned_submission_date", e.target.value)
+                          }
+                          className="w-full rounded-md border border-gray-200 px-2 py-1.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/20"
+                        />
+                      ) : (
+                        formatDate(doc.planned_submission_date || doc.plannedSubmissionDate)
+                      )}
                     </td>
+
                     <td className="px-4 py-3 text-gray-700">
-                      {formatDate(doc.joint_review_date || doc.jointReviewDate)}
+                      {doc.isManual ? (
+                        <input
+                          type="date"
+                          value={doc.pdf_submission_date}
+                          onChange={(e) =>
+                            handleManualRowChange(doc.id, "pdf_submission_date", e.target.value)
+                          }
+                          className="w-full rounded-md border border-gray-200 px-2 py-1.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/20"
+                        />
+                      ) : (
+                        formatDate(doc.pdf_submission_date || doc.pdfSubmissionDate || doc.created_at)
+                      )}
                     </td>
+
                     <td className="px-4 py-3 text-gray-700">
-                      {formatDate(doc.hard_copy_submission_date || doc.hardCopySubmissionDate)}
+                      {doc.isManual ? (
+                        <input
+                          type="date"
+                          value={doc.draft_cleared_date}
+                          onChange={(e) =>
+                            handleManualRowChange(doc.id, "draft_cleared_date", e.target.value)
+                          }
+                          className="w-full rounded-md border border-gray-200 px-2 py-1.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/20"
+                        />
+                      ) : (
+                        formatDate(doc.draft_cleared_date || doc.draftClearedDate)
+                      )}
                     </td>
-                    <td className="px-4 py-3 text-center text-gray-700">{doc.status || "-"}</td>
+
                     <td className="px-4 py-3 text-gray-700">
-                      {formatDate(doc.released_date || doc.releasedDate)}
+                      {doc.isManual ? (
+                        <input
+                          type="date"
+                          value={doc.joint_review_date}
+                          onChange={(e) =>
+                            handleManualRowChange(doc.id, "joint_review_date", e.target.value)
+                          }
+                          className="w-full rounded-md border border-gray-200 px-2 py-1.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/20"
+                        />
+                      ) : (
+                        formatDate(doc.joint_review_date || doc.jointReviewDate)
+                      )}
                     </td>
-                    <td className="px-4 py-3 text-gray-700">{doc.remarks || "-"}</td>
+
+                    <td className="px-4 py-3 text-center align-middle text-gray-700">
+                      {doc.isManual ? (
+                        <select
+                          value={doc.status}
+                          onChange={(e) =>
+                            handleManualRowChange(doc.id, "status", e.target.value)
+                          }
+                          className="mx-auto block h-9 w-[220px] rounded-md border border-gray-200 bg-white px-2 text-sm text-gray-700 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/20"
+                        >
+                          <option value="">Select Status</option>
+                          {STATUS_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="inline-flex min-w-[32px] justify-center rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-gray-700">
+                          {getStatusLabel(doc.status)}
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="px-4 py-3 text-gray-700">
+                      {doc.isManual ? (
+                        <input
+                          type="date"
+                          value={doc.released_date}
+                          onChange={(e) =>
+                            handleManualRowChange(doc.id, "released_date", e.target.value)
+                          }
+                          className="w-full rounded-md border border-gray-200 px-2 py-1.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/20"
+                        />
+                      ) : (
+                        formatDate(doc.released_date || doc.releasedDate)
+                      )}
+                    </td>
+
+                    <td className="px-4 py-3 text-center align-middle">
+                      {doc.isManual ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteManualRow(doc.id)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-red-200 bg-red-50 text-red-600 hover:bg-red-100"
+                          title="Delete row"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      ) : (
+                        <span className="text-gray-300">-</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+
+
         )}
+
+        <div className="flex justify-start border-t border-gray-100 bg-white px-5 py-4">
+          <button
+            type="button"
+            onClick={handleAddRow}
+            className="inline-flex items-center gap-2 rounded-lg border border-orange-200 bg-orange-50 px-4 py-2 text-sm font-semibold text-primary hover:bg-orange-100"
+          >
+            <Plus className="h-4 w-4" />
+            Add Row
+          </button>
+        </div>
 
         {isUsingSampleRows && (
           <div className="border-t border-amber-100 bg-amber-50 px-5 py-3 text-xs text-amber-700">

@@ -330,6 +330,7 @@ function LogsModal({ open, onClose, projectId, items, initialPermitId }) {
 
 function RejectedCard({ row, onOpen, onViewLogs }) {
   const reason =
+    row.last_rejection_remarks ||
     row.rejection_reason ||
     row.reject_reason ||
     row.reason ||
@@ -339,7 +340,7 @@ function RejectedCard({ row, onOpen, onViewLogs }) {
   const stage = (row.current_stage || "").replaceAll("_", " ");
   const rejectedBy =
     row.rejected_by_name || row.updated_by_name || row.actor_name || "—";
-  const date = row.rejected_at || row.updated_at || row.modified_at;
+  const date = row.last_rejected_at || row.rejected_at || row.updated_at || row.modified_at;
 
   return (
     <div className="relative overflow-hidden rounded-xl border bg-background shadow-sm transition hover:shadow-md">
@@ -405,7 +406,11 @@ function RejectedModal({ open, onClose, rejectedItems, onOpenPermit, onViewLogs,
     if (!q) return rejectedItems;
     return rejectedItems.filter((r) => {
       const reason = String(
-        r.rejection_reason || r.reject_reason || r.reason || ""
+        r.last_rejection_remarks ||
+        r.rejection_reason ||
+        r.reject_reason ||
+        r.reason ||
+        ""
       ).toLowerCase();
       return String(r.id).includes(q) || reason.includes(q);
     });
@@ -506,7 +511,7 @@ export default function PermitToWorkDashboard() {
     return items.filter((row) => {
       const name = `ptw #${row.id}`.toLowerCase();
       const status = `${row.current_status || ""}`.toLowerCase();
-      const stage = `${row.current_stage || ""}`.toLowerCase();
+      const stage = `${row.current_assignee_name || row.current_stage || "-"}`.toLowerCase();
       return name.includes(q) || status.includes(q) || stage.includes(q);
     });
   }, [items, searchText]);
@@ -623,7 +628,15 @@ export default function PermitToWorkDashboard() {
                     <td className="px-3 py-3 text-muted-foreground">{idx + 1}</td>
                     <td className="px-3 py-3 font-medium text-foreground">PTW #{row.id}</td>
                     <td className="px-3 py-3 text-foreground">
-                      {row.current_stage ? row.current_stage.replaceAll("_", " ") : "-"}
+                      <div className="font-medium">
+                        {row.current_assignee_name || "-"}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        {row.current_assignee_role || row.current_stage
+                          ? `${row.current_assignee_role || ""}${row.current_stage ? ` • ${row.current_stage.replaceAll("_", " ")}` : ""
+                          }`
+                          : ""}
+                      </div>
                     </td>
                     <td className="px-3 py-3">
                       <span className="rounded-full border px-2 py-0.5 text-xs capitalize">

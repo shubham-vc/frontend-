@@ -46,7 +46,7 @@ function getChecklistRowsFromExcel(excelData) {
   }
   return bodyRows.map((row) => {
     const point = (Array.isArray(row) ? row[questionCol] : null) != null ? String(row[questionCol]).trim() : "";
-    return { point: point || "", before: "", after: "", remark: "" };
+    return { point: point || "", yes: "", no: "", na: "", image: "", remark: "" };
   }).filter((r) => r.point.length > 0);
 }
 
@@ -56,8 +56,10 @@ function getChecklistRowsFromQuestions(selectedQuestions) {
   }
   return selectedQuestions.map((q) => ({
     point: typeof q.text === "string" ? q.text.trim() : "",
-    before: "",
-    after: "",
+    yes: "",
+    no: "",
+    na: "",
+    image: "",
     remark: "",
   })).filter((r) => r.point.length > 0);
 }
@@ -103,8 +105,13 @@ function SafetyReportTemplate({
   );
 
   const [isEditMode, setIsEditMode] = useState(false);
-  const [logoDataUrl, setLogoDataUrl] = useState(null);
+  const [leftLogoFile, setLeftLogoFile] = useState(null);
+  const [leftLogoPreview, setLeftLogoPreview] = useState(null);
+  const [rightLogoFile, setRightLogoFile] = useState(null);
+  const [rightLogoPreview, setRightLogoPreview] = useState(null);
+
   const logoInputRef = useRef(null);
+  const rightLogoInputRef = useRef(null);
 
   const [meta, setMeta] = useState({
     formatNo: "",
@@ -155,18 +162,28 @@ function SafetyReportTemplate({
       nameOfOperator: hdr.name_of_operator || "",
     }));
     setTitle(initialTemplateData.title || initialTemplateData.name || "");
-    setLogoDataUrl(
-      initialTemplateData.report_logo_url
-      || initialTemplateData.report_logo
-      || initialTemplateData.logo_url
-      || null
+
+    setLeftLogoPreview(
+      initialTemplateData.report_logo_url ||
+      initialTemplateData.report_logo ||
+      initialTemplateData.logo_url ||
+      null
     );
+
+    setRightLogoPreview(
+      initialTemplateData.report_logo_right_url ||
+      initialTemplateData.report_logo_right ||
+      null
+    );
+
     const qs = Array.isArray(initialTemplateData.questions) ? initialTemplateData.questions : [];
     setChecklistRows(
       qs.map((q) => ({
         point: (q.text || "").trim(),
-        before: "",
-        after: "",
+        yes: "",
+        no: "",
+        na: "",
+        image: "",
         remark: "",
       }))
     );
@@ -182,12 +199,12 @@ function SafetyReportTemplate({
 
   // USEFFECT TO AUTO GENERATE FORMAT NO. AND REBISION NO. 
   useEffect(() => {
-  setMeta((prev) => ({
-    ...prev,
-    formatNo: prev.formatNo || generateFormatNo(),
-    revisionNo: prev.revisionNo || generateRevisionNo(),
-  }));
-}, []);
+    setMeta((prev) => ({
+      ...prev,
+      formatNo: prev.formatNo || generateFormatNo(),
+      revisionNo: prev.revisionNo || generateRevisionNo(),
+    }));
+  }, []);
 
 
   const setMetaField = (key, value) => {
@@ -197,50 +214,123 @@ function SafetyReportTemplate({
   const setChecklistRow = (index, field, value) => {
     setChecklistRows((prev) => {
       const next = [...prev];
-      if (!next[index]) next[index] = { point: "", before: "", after: "", remark: "" };
+      if (!next[index]) next[index] = { point: "", yes: "", no: "", na: "", image: "", remark: "" };
       next[index][field] = value;
       return next;
     });
   };
 
   const addChecklistRow = () => {
-    setChecklistRows((prev) => [...prev, { point: "", before: "", after: "", remark: "" }]);
+    setChecklistRows((prev) => [...prev, { point: "", yes: "", no: "", na: "", image: "", remark: "" }]);
   };
+
+  // const handleCreateTemplate = async () => {
+  //   if (!orgId || !projectId || !selectedCategoryId) {
+  //     toast.error("Please complete Category step and select a project and category.");
+  //     return;
+  //   }
+  //   const titleVal = title || reportTitleProp || "Untitled Template";
+  //   const templateCode = titleVal
+  //     .toUpperCase()
+  //     .replace(/\s+/g, "_")
+  //     .replace(/[^A-Z0-9_]/g, "") || "TEMPLATE";
+
+  //   const questions = (selectedQuestions || []).map((q, idx) => {
+  //     const photoRequired = !!(q.photo_required ?? q.required);
+  //     return {
+  //       order_index: idx + 1,
+  //       text: typeof q.text === "string" ? q.text.trim() : "",
+  //       description: q.description || "",
+  //       type: q.type || "multiple_choice",
+  //       options: Array.isArray(q.options) ? q.options : ["Yes", "No"],
+  //       required: !!q.required,
+  //       photo_required: photoRequired,
+  //     };
+  //   });
+
+  //   setCreateLoading(true);
+  //   try {
+  //     const payload = {
+  //       org_id: Number(orgId),
+  //       project_id: Number(projectId),
+  //       category: Number(selectedCategoryId),
+  //       title: titleVal,
+  //       template_code: templateCode,
+  //       status: "ACTIVE",
+  //       report_header_meta: {
+  //         format_no: meta.formatNo || "",
+  //         revision_no: meta.revisionNo || "",
+  //         issued_date: meta.issuedDate || "",
+  //         revision_date: meta.revisionDate || "",
+  //         project: meta.project || "",
+  //         inspection_report_no: meta.inspectionReportNo || "",
+  //         date_of_inspection: meta.dateOfInspection || "",
+  //         name_of_contractor: meta.nameOfContractor || "",
+  //         make_model: meta.makeModel || "",
+  //         location: meta.location || "",
+  //         identification_no: meta.identificationNo || "",
+  //         name_of_operator: meta.nameOfOperator || "",
+  //       },
+  //       // Backend uses this to decide which columns to render in the final PDF.
+  //       report_layout: { show_remark: true },
+  //       questions,
+  //     };
+  //     if (logoDataUrl && logoDataUrl.startsWith("data:")) {
+  //       payload.report_logo_base64 = logoDataUrl;
+  //     }
+  //     await createSafetyTemplate(payload);
+  //     if (onTemplateCreated) onTemplateCreated();
+  //   } catch (e) {
+  //     console.error(e);
+  //     const msg = e?.response?.data?.title?.[0]
+  //       || e?.response?.data?.category?.[0]
+  //       || e?.response?.data?.detail
+  //       || "Failed to create template";
+  //     toast.error(msg);
+  //   } finally {
+  //     setCreateLoading(false);
+  //   }
+  // };
+
+
 
   const handleCreateTemplate = async () => {
     if (!orgId || !projectId || !selectedCategoryId) {
       toast.error("Please complete Category step and select a project and category.");
       return;
     }
+
     const titleVal = title || reportTitleProp || "Untitled Template";
-    const templateCode = titleVal
-      .toUpperCase()
-      .replace(/\s+/g, "_")
-      .replace(/[^A-Z0-9_]/g, "") || "TEMPLATE";
+    const templateCode =
+      titleVal.toUpperCase().replace(/\s+/g, "_").replace(/[^A-Z0-9_]/g, "") || "TEMPLATE";
 
     const questions = (selectedQuestions || []).map((q, idx) => {
       const photoRequired = !!(q.photo_required ?? q.required);
       return {
-      order_index: idx + 1,
-      text: typeof q.text === "string" ? q.text.trim() : "",
-      description: q.description || "",
-      type: q.type || "multiple_choice",
-      options: Array.isArray(q.options) ? q.options : ["Yes", "No"],
-      required: !!q.required,
-      photo_required: photoRequired,
+        order_index: idx + 1,
+        text: typeof q.text === "string" ? q.text.trim() : "",
+        description: q.description || "",
+        type: q.type || "multiple_choice",
+        options: Array.isArray(q.options) ? q.options : ["Yes", "No"],
+        required: !!q.required,
+        photo_required: photoRequired,
       };
     });
 
     setCreateLoading(true);
     try {
-      const payload = {
-        org_id: Number(orgId),
-        project_id: Number(projectId),
-        category: Number(selectedCategoryId),
-        title: titleVal,
-        template_code: templateCode,
-        status: "ACTIVE",
-        report_header_meta: {
+      const formData = new FormData();
+
+      formData.append("org_id", Number(orgId));
+      formData.append("project_id", Number(projectId));
+      formData.append("category", Number(selectedCategoryId));
+      formData.append("title", titleVal);
+      formData.append("template_code", templateCode);
+      formData.append("status", "ACTIVE");
+
+      formData.append(
+        "report_header_meta",
+        JSON.stringify({
           format_no: meta.formatNo || "",
           revision_no: meta.revisionNo || "",
           issued_date: meta.issuedDate || "",
@@ -253,35 +343,58 @@ function SafetyReportTemplate({
           location: meta.location || "",
           identification_no: meta.identificationNo || "",
           name_of_operator: meta.nameOfOperator || "",
-        },
-        // Backend uses this to decide which columns to render in the final PDF.
-        report_layout: { show_remark: true },
-        questions,
-      };
-      if (logoDataUrl && logoDataUrl.startsWith("data:")) {
-        payload.report_logo_base64 = logoDataUrl;
+        })
+      );
+
+      formData.append(
+        "report_layout",
+        JSON.stringify({ show_remark: true })
+      );
+
+      formData.append("questions", JSON.stringify(questions));
+
+      if (leftLogoFile) {
+        formData.append("report_logo", leftLogoFile);
       }
-      await createSafetyTemplate(payload);
+
+      if (rightLogoFile) {
+        formData.append("report_logo_right", rightLogoFile);
+      }
+
+      await createSafetyTemplate(formData);
+
       if (onTemplateCreated) onTemplateCreated();
     } catch (e) {
       console.error(e);
-      const msg = e?.response?.data?.title?.[0]
-        || e?.response?.data?.category?.[0]
-        || e?.response?.data?.detail
-        || "Failed to create template";
+      const msg =
+        e?.response?.data?.title?.[0] ||
+        e?.response?.data?.category?.[0] ||
+        e?.response?.data?.detail ||
+        "Failed to create template";
       toast.error(msg);
     } finally {
       setCreateLoading(false);
     }
   };
 
-  const handleLogoChange = (e) => {
+
+  const handleLeftLogoChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!/^image\/(png|jpeg|jpg)$/i.test(file.type)) return;
-    const reader = new FileReader();
-    reader.onload = () => setLogoDataUrl(reader.result);
-    reader.readAsDataURL(file);
+
+    setLeftLogoFile(file);
+    setLeftLogoPreview(URL.createObjectURL(file));
+    e.target.value = "";
+  };
+
+  const handleRightLogoChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!/^image\/(png|jpeg|jpg)$/i.test(file.type)) return;
+
+    setRightLogoFile(file);
+    setRightLogoPreview(URL.createObjectURL(file));
     e.target.value = "";
   };
 
@@ -289,7 +402,7 @@ function SafetyReportTemplate({
   const displayRows =
     checklistRows.length > 0
       ? checklistRows
-      : [{ point: "", before: "", after: "", remark: "" }];
+      : [{ point: "", yes: "", no: "", na: "", image: "", remark: "" }];
   const emptyChar = "—";
 
   return (
@@ -343,7 +456,7 @@ function SafetyReportTemplate({
                   id="report-logo-upload"
                   type="file"
                   accept="image/png,image/jpeg,image/jpg"
-                  onChange={handleLogoChange}
+                  onChange={handleLeftLogoChange}
                   className="hidden"
                 />
                 {isEditMode ? (
@@ -351,10 +464,10 @@ function SafetyReportTemplate({
                     htmlFor="report-logo-upload"
                     className="flex flex-col items-center justify-center min-h-[160px] w-full cursor-pointer border-0 border-transparent bg-orange-50/50 hover:bg-orange-100/80 transition p-4 box-border"
                   >
-                    {logoDataUrl ? (
+                    {leftLogoPreview ? (
                       <>
                         <img
-                          src={logoDataUrl}
+                          src={leftLogoPreview}
                           alt="Logo"
                           className="max-h-[185px] w-full object-contain"
                         />
@@ -371,9 +484,9 @@ function SafetyReportTemplate({
                   </label>
                 ) : (
                   <div className="flex flex-col items-center justify-center min-h-[160px] p-4">
-                    {logoDataUrl ? (
+                    {leftLogoPreview ? (
                       <img
-                        src={logoDataUrl}
+                        src={leftLogoPreview}
                         alt="Logo"
                         className="max-h-[185px] w-full object-contain"
                       />) : (
@@ -416,12 +529,58 @@ function SafetyReportTemplate({
               </td>
 
               {/* Right cell: Safety FIRST */}
-              <td className="align-middle border border-gray-300 w-[100px] text-center p-3">
-                <div className="flex flex-col items-center justify-center">
-                  <ShieldCheck className="h-10 w-10 text-orange-500 shrink-0" />
-                  <span className="text-[10px] font-bold text-gray-700 tracking-tight mt-1">SAFETY</span>
-                  <span className="text-[10px] font-bold text-gray-700 tracking-tight">FIRST</span>
-                </div>
+              <td className="align-top border border-gray-300 p-0 w-[28%] min-w-[180px]">
+                <input
+                  ref={rightLogoInputRef}
+                  id="report-right-logo-upload"
+                  type="file"
+                  accept="image/png,image/jpeg,image/jpg"
+                  onChange={handleRightLogoChange}
+                  className="hidden"
+                />
+
+                {isEditMode ? (
+                  <label
+                    htmlFor="report-right-logo-upload"
+                    className="flex flex-col items-center justify-center min-h-[160px] w-full cursor-pointer border-0 border-transparent bg-orange-50/50 hover:bg-orange-100/80 transition p-4 box-border"
+                  >
+                    {rightLogoPreview ? (
+                      <>
+                        <img
+                          src={rightLogoPreview}
+                          alt="Right Logo"
+                          className="max-h-[185px] w-full object-contain"
+                        />
+                        <span className="text-xs text-orange-600 mt-2">
+                          Click to change right logo (PNG/JPG)
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <div className="flex h-24 w-24 items-center justify-center rounded-full border-2 border-dashed border-orange-300 bg-white text-orange-500">
+                          <ShieldCheck className="h-14 w-14" />
+                        </div>
+                        <span className="text-xs text-orange-600 mt-2">
+                          Click to upload right logo (PNG/JPG)
+                        </span>
+                      </>
+                    )}
+                  </label>
+                ) : (
+                  <div className="flex flex-col items-center justify-center min-h-[160px] p-4">
+                    {rightLogoPreview ? (
+                      <img
+                        src={rightLogoPreview}
+                        alt="Right Logo"
+                        className="max-h-[185px] w-full object-contain"
+                      />
+                    ) : (
+                      <div className="flex h-24 w-24 items-center justify-center rounded-full border border-orange-200 bg-orange-50/80">
+                        <ShieldCheck className="h-14 w-14 text-orange-500" />
+                      </div>
+                    )}
+                  </div>
+                )}
               </td>
             </tr>
           </tbody>
@@ -488,10 +647,24 @@ function SafetyReportTemplate({
         <table className="w-full text-sm border-collapse mb-6">
           <thead>
             <tr className="bg-foreground/5">
-              <th className="border border-gray-200 px-3 py-2 text-left font-semibold w-1/2">Checklist Points</th>
-              <th className="border border-gray-200 px-3 py-2 text-center font-semibold w-1/6">Before</th>
-              <th className="border border-gray-200 px-3 py-2 text-center font-semibold w-1/6">After</th>
-              <th className="border border-gray-200 px-3 py-2 text-center font-semibold w-1/6">Remark</th>
+              <th className="border border-gray-200 px-3 py-2 text-left font-semibold" style={{ width: "35%" }}>
+                Checklist Points
+              </th>
+              <th className="border border-gray-200 px-3 py-2 text-center font-semibold" style={{ width: "10%" }}>
+                Yes
+              </th>
+              <th className="border border-gray-200 px-3 py-2 text-center font-semibold" style={{ width: "10%" }}>
+                No
+              </th>
+              <th className="border border-gray-200 px-3 py-2 text-center font-semibold" style={{ width: "10%" }}>
+                NA
+              </th>
+              <th className="border border-gray-200 px-3 py-2 text-center font-semibold" style={{ width: "15%" }}>
+                Images
+              </th>
+              <th className="border border-gray-200 px-3 py-2 text-center font-semibold" style={{ width: "20%" }}>
+                Remark
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -509,28 +682,56 @@ function SafetyReportTemplate({
                     row.point || emptyChar
                   )}
                 </td>
+
                 <td className="border border-gray-200 px-3 py-2 text-center text-gray-900">
                   {isEditMode ? (
                     <input
-                      value={row.before}
-                      onChange={(e) => setChecklistRow(ri, "before", e.target.value)}
+                      value={row.yes}
+                      onChange={(e) => setChecklistRow(ri, "yes", e.target.value)}
                       className="w-full border border-gray-200 px-2 py-1 text-center text-sm outline-none focus:border-orange-500"
-                      placeholder="—"
+                      placeholder="✓"
                     />
                   ) : (
-                    row.before || emptyChar
+                    row.yes || emptyChar
                   )}
                 </td>
+
                 <td className="border border-gray-200 px-3 py-2 text-center text-gray-900">
                   {isEditMode ? (
                     <input
-                      value={row.after}
-                      onChange={(e) => setChecklistRow(ri, "after", e.target.value)}
+                      value={row.no}
+                      onChange={(e) => setChecklistRow(ri, "no", e.target.value)}
                       className="w-full border border-gray-200 px-2 py-1 text-center text-sm outline-none focus:border-orange-500"
-                      placeholder="—"
+                      placeholder="✓"
                     />
                   ) : (
-                    row.after || emptyChar
+                    row.no || emptyChar
+                  )}
+                </td>
+
+                <td className="border border-gray-200 px-3 py-2 text-center text-gray-900">
+                  {isEditMode ? (
+                    <input
+                      value={row.na}
+                      onChange={(e) => setChecklistRow(ri, "na", e.target.value)}
+                      className="w-full border border-gray-200 px-2 py-1 text-center text-sm outline-none focus:border-orange-500"
+                      placeholder="✓"
+                    />
+                  ) : (
+                    row.na || emptyChar
+                  )}
+                </td>
+
+                <td className="border border-gray-200 px-3 py-2 text-center text-gray-900">
+                  {isEditMode ? (
+                    <input
+                      value={row.image}
+                      onChange={(e) => setChecklistRow(ri, "image", e.target.value)}
+                      className="w-full border border-gray-200 px-2 py-1 text-center text-sm outline-none focus:border-orange-500"
+                      placeholder="Image"
+                    />
+                  ) : (
+                    row.image || emptyChar
                   )}
                 </td>
 

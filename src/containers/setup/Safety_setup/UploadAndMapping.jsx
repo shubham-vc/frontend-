@@ -62,7 +62,7 @@ function UploadAndMapping({
                 text: "",
                 type: "multiple_choice",
                 description: "",
-                options: DEFAULT_MC_OPTIONS,
+                options: DEFAULT_MC_OPTIONS,    
                 required: false,
                 photo_required: false,
             },
