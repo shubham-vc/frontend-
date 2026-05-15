@@ -14,7 +14,12 @@ const META_ROWS = [
   ],
   [
     { key: "project", label: "Project:" },
-    { key: "inspectionReportNo", label: "Inspection Report No:" },
+    {
+      key: "inspectionReportPrefix",
+      label: "Inspection Report Prefix:",
+      placeholder: "ADL-NEST-AC",
+      helper: "Auto: ADL-NEST-AC-01, ADL-NEST-AC-02",
+    },
   ],
   [
     { key: "nameOfContractor", label: "Name of Contractor:" },
@@ -88,6 +93,8 @@ function SafetyReportTemplate({
   onTemplateCreated,
   initialTemplateData = null,
   previewOnly = false,
+  deferCreate = false,
+  onReportDraftChange
 }) {
   const [createLoading, setCreateLoading] = useState(false);
 
@@ -120,6 +127,7 @@ function SafetyReportTemplate({
     revisionNo: "",
     revisionDate: "",
     inspectionReportNo: "",
+    inspectionReportPrefix: "",
     dateOfInspection: "",
     nameOfContractor: "",
     makeModel: "",
@@ -136,6 +144,27 @@ function SafetyReportTemplate({
   const [description, setDescription] = useState("");
   const [checkedBy, setCheckedBy] = useState("");
   const [verifiedBy, setVerifiedBy] = useState("");
+
+
+  useEffect(() => {
+    if (!onReportDraftChange) return;
+
+    onReportDraftChange({
+      title: title || reportTitleProp || "",
+      meta,
+      leftLogoFile,
+      rightLogoFile,
+    });
+  }, [
+    title,
+    reportTitleProp,
+    meta,
+    leftLogoFile,
+    rightLogoFile,
+    onReportDraftChange,
+  ]);
+
+
 
   useEffect(() => {
     if (reportTitleProp != null && reportTitleProp !== "") {
@@ -154,6 +183,10 @@ function SafetyReportTemplate({
       revisionNo: hdr.revision_no || "",
       revisionDate: hdr.revision_date || "",
       inspectionReportNo: hdr.inspection_report_no || "",
+      inspectionReportPrefix:
+        hdr.inspection_report_prefix ||
+        hdr.inspection_report_no ||
+        "",
       dateOfInspection: hdr.date_of_inspection || "",
       nameOfContractor: hdr.name_of_contractor || "",
       makeModel: hdr.make_model || "",
@@ -336,7 +369,13 @@ function SafetyReportTemplate({
           issued_date: meta.issuedDate || "",
           revision_date: meta.revisionDate || "",
           project: meta.project || "",
-          inspection_report_no: meta.inspectionReportNo || "",
+          inspection_report_prefix: String(
+            meta.inspectionReportPrefix || meta.inspectionReportNo || ""
+          )
+            .trim()
+            .replace(/-$/, ""),
+
+          inspection_report_no: "",
           date_of_inspection: meta.dateOfInspection || "",
           name_of_contractor: meta.nameOfContractor || "",
           make_model: meta.makeModel || "",
@@ -431,7 +470,7 @@ function SafetyReportTemplate({
               </button>
             )
           )}
-          {!previewOnly && (
+          {!previewOnly && !deferCreate && (
             <button
               type="button"
               onClick={handleCreateTemplate}
@@ -504,19 +543,27 @@ function SafetyReportTemplate({
                   <tbody>
                     {META_ROWS.map((row, ri) => (
                       <tr key={ri}>
-                        {row.map(({ key, label, type }, ci) => (
+                        {row.map(({ key, label, type, placeholder, helper }, ci) => (
                           <td
                             key={key}
                             className={`border border-gray-300 px-2 py-1.5 font-semibold text-gray-500 ${ri === 0 && ci === 1 ? "bg-orange-50/80" : ""}`}
                           >
                             {label}{" "}
                             {isEditMode ? (
-                              <input
-                                type={type || "text"}
-                                value={meta[key]}
-                                onChange={(e) => setMetaField(key, e.target.value)}
-                                className="font-normal text-gray-900 min-w-0 flex-1 border-0 border-b border-transparent bg-transparent p-0 outline-none focus:border-orange-500"
-                              />
+                              <>
+                                <input
+                                  type={type || "text"}
+                                  value={meta[key]}
+                                  onChange={(e) => setMetaField(key, e.target.value)}
+                                  className="font-normal text-gray-900 min-w-0 flex-1 border-0 border-b border-transparent bg-transparent p-0 outline-none focus:border-orange-500"
+                                  placeholder={placeholder || ""}
+                                />
+                                {helper && (
+                                  <p className="mt-1 text-[10px] font-normal text-gray-400">
+                                    {helper}
+                                  </p>
+                                )}
+                              </>
                             ) : (
                               <span className="font-normal text-gray-900">{meta[key] || emptyChar}</span>
                             )}
@@ -601,7 +648,7 @@ function SafetyReportTemplate({
         </div>
 
         {/* Approved / Checker / Maker - on white, right-aligned */}
-        <div className="flex justify-end gap-8 text-sm font-semibold text-gray-500 mb-2 pr-2">
+        {/* <div className="flex justify-end gap-8 text-sm font-semibold text-gray-500 mb-2 pr-2">
           <span>
             Approved By:{" "}
             {isEditMode ? (
@@ -641,7 +688,7 @@ function SafetyReportTemplate({
               <span className="font-normal text-gray-900">{maker || emptyChar}</span>
             )}
           </span>
-        </div>
+        </div> */}
 
         {/* Checklist Table - bg-accent style (dark grey header) */}
         <table className="w-full text-sm border-collapse mb-6">

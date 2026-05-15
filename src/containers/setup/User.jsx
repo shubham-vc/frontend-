@@ -116,6 +116,9 @@ function User() {
   // ========== STEP 1: BASIC USER DETAILS (ALL CREATORS) ==========
   const [showBasicDetailsModal, setShowBasicDetailsModal] = useState(false);
   const [basicUserDetails, setBasicUserDetails] = useState({
+    user_type: "INTERNAL",
+    contractor_name: "",
+    is_safetyOfficer: false,
     username: "",
     first_name: "",
     last_name: "",
@@ -207,12 +210,18 @@ function User() {
 
     if (!baseValid) return false;
 
+    // External user => contractor name mandatory
+    if (
+      basicUserDetails.user_type === "EXTERNAL" &&
+      !String(basicUserDetails.contractor_name || "").trim()
+    ) {
+      return false;
+    }
+
     // When this screen is used to create a MANAGER
     // and current user can pick org → org is mandatory
     if (canCreateManager && canSeeOrganization) {
       if (!selectedOrgId) return false;
-
-      // 🔹 Manager type dropdown bhi required hai
       if (!managerRole) return false;
     }
 
@@ -222,7 +231,7 @@ function User() {
     canCreateManager,
     canSeeOrganization,
     selectedOrgId,
-    managerRole,          // NEW dep
+    managerRole,
   ]);
 
   // const isBasicDetailsValid = useCallback(() => {
@@ -441,6 +450,19 @@ function User() {
       // fetchOrganizations();
     }
   }, [canSeeOrganization]);
+
+
+
+  const handleUserTypeChange = (e) => {
+    const nextType = e.target.value;
+
+    setBasicUserDetails((prev) => ({
+      ...prev,
+      user_type: nextType,
+      contractor_name: nextType === "EXTERNAL" ? prev.contractor_name : "",
+    }));
+  };
+
 
   // Roles multi-select
   const handleRoleToggle = (roleValue) => {
@@ -909,6 +931,12 @@ function User() {
             org: null,
             company: null,
             entity: null,
+            user_type: basicUserDetails.user_type,
+            contractor_name:
+              basicUserDetails.user_type === "EXTERNAL"
+                ? basicUserDetails.contractor_name.trim()
+                : "",
+            is_safetyOfficer: !!basicUserDetails.is_safetyOfficer,
           },
           access: {
             project_id: null,
@@ -952,6 +980,11 @@ function User() {
             is_client: false,
             has_access: true,
             role: managerRole,
+            user_type: basicUserDetails.user_type,
+            contractor_name:
+              basicUserDetails.user_type === "EXTERNAL"
+                ? basicUserDetails.contractor_name.trim()
+                : "",
           },
           access: {
             project_id: null,
@@ -990,6 +1023,11 @@ function User() {
             is_manager: false,
             is_client: false,
             has_access: true,
+            user_type: basicUserDetails.user_type,
+            contractor_name:
+              basicUserDetails.user_type === "EXTERNAL"
+                ? basicUserDetails.contractor_name.trim()
+                : "",
           },
           access: {
             project_id: null,
@@ -1243,9 +1281,15 @@ function User() {
           org: org ? parseInt(org, 10) : null,
           company: null,
           entity: null,
-          is_manager: false,   // manager ek normal user bana raha hai
+          is_manager: false,
           is_client: false,
           has_access: true,
+          user_type: basicUserDetails.user_type,
+          contractor_name:
+            basicUserDetails.user_type === "EXTERNAL"
+              ? basicUserDetails.contractor_name.trim()
+              : "",
+          is_safetyOfficer: !!basicUserDetails.is_safetyOfficer,
         },
         access: baseAccess,   // 🔴 THIS IS THE IMPORTANT CHANGE
         roles: rolesPayload,
@@ -1416,6 +1460,8 @@ function User() {
   // ========== RESET ALL FORMS ==========
   const resetAllForms = () => {
     setBasicUserDetails({
+      user_type: "INTERNAL",
+      contractor_name: "",
       username: "",
       first_name: "",
       last_name: "",
@@ -1702,6 +1748,62 @@ function User() {
 
                 <div className="space-y-4">
                   {/* Username */}
+                  <div className="grid grid-cols-3 gap-3 items-center">
+                    <label className="text-sm font-medium text-end">
+                      User Type<span className="text-red-500">*</span>
+                    </label>
+
+                    <select
+                      name="user_type"
+                      className="col-span-2 w-full p-2 border rounded focus:outline-none focus:ring-2 focus:ring-purple-500"
+                      style={{
+                        background: cardColor,
+                        border: `1px solid ${borderColor}`,
+                        color: textColor,
+                      }}
+                      value={basicUserDetails.user_type}
+                      onChange={handleUserTypeChange}
+                    >
+                      <option value="INTERNAL">Internal</option>
+                      <option value="EXTERNAL">External</option>
+                    </select>
+                  </div>
+
+                  {basicUserDetails.user_type === "INTERNAL" && (
+                    <div className="grid grid-cols-3 gap-3 items-start">
+                      <div />
+                      <p className="col-span-2 text-xs opacity-70">
+                        For internal users, contractor name will be auto-filled from organization name.
+                      </p>
+                    </div>
+                  )}
+
+                  {basicUserDetails.user_type === "EXTERNAL" && (
+                    <div className="grid grid-cols-3 gap-3 items-center">
+                      <label className="text-sm font-medium text-end">
+                        Name of Contractor<span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        className="col-span-2 w-full p-2 border rounded focus:outline-none focus:ring-2 focus:ring-purple-500"
+                        style={{
+                          background: cardColor,
+                          border: `1px solid ${borderColor}`,
+                          color: textColor,
+                        }}
+                        value={basicUserDetails.contractor_name}
+                        placeholder="Enter Contractor Name"
+                        onChange={(e) =>
+                          setBasicUserDetails((prev) => ({
+                            ...prev,
+                            contractor_name: e.target.value,
+                          }))
+                        }
+                        required
+                      />
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-3 gap-3 items-center">
                     <label className="text-sm font-medium text-end">
                       Username<span className="text-red-500">*</span>
@@ -2462,6 +2564,29 @@ function User() {
                             )}
                         </div>
                       )}
+
+
+                    <div className="border rounded p-4" style={{ borderColor }}>
+                      <label className="flex items-center gap-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4"
+                          checked={basicUserDetails.is_safetyOfficer}
+                          onChange={(e) =>
+                            setBasicUserDetails((prev) => ({
+                              ...prev,
+                              is_safetyOfficer: e.target.checked,
+                            }))
+                          }
+                        />
+                        <div>
+                          <div className="font-medium">Is Safety Officer</div>
+                          <div className="text-xs opacity-70">
+                            Mark this user as a safety user.
+                          </div>
+                        </div>
+                      </label>
+                    </div>
 
                     {/* Add to Bucket Button */}
                     <button

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Plus, Trash2, Copy, GripVertical, ClipboardList, X } from "lucide-react";
+import { Plus, Trash2, Copy, GripVertical, ClipboardList } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import {
     listSafetyCategories,
@@ -7,21 +7,18 @@ import {
     getSafetyTemplate,
     createSafetyChecklist,
     getProjectsForCurrentUser,
-    getUsersByProject,
-    getUsersByOrganization,
-    getUsersByCreator,
     resolveActiveProjectId,
 } from "../../../../api";
 import { showToast } from "../../../../utils/toast";
 
 const QUESTION_TYPES = ["Yes / No / NA", "Text", "Number"];
 
-const ROLE_OPTIONS = [
-    { value: "INITIALIZER", label: "Initializer" },
-    { value: "MAKER", label: "Maker" },
-    { value: "CHECKER", label: "Checker" },
-    { value: "SUPERVISOR", label: "Supervisor" },
-];
+// const ROLE_OPTIONS = [
+//     { value: "INITIALIZER", label: "Initializer" },
+//     { value: "MAKER", label: "Maker" },
+//     { value: "CHECKER", label: "Checker" },
+//     { value: "SUPERVISOR", label: "Supervisor" },
+// ];
 
 const generateId = () => Math.random().toString(36).substring(2, 11);
 
@@ -37,18 +34,20 @@ const CreateSafetyInspection = () => {
     const [questions, setQuestions] = useState([]);
     const [categories, setCategories] = useState([]);
     const [formats, setFormats] = useState([]);
-    const [users, setUsers] = useState([]);
-    const [movementSteps, setMovementSteps] = useState([
-        { order_index: 1, role: "INITIALIZER", user_id: "", user_name: "" },
-        { order_index: 2, role: "MAKER", user_id: "", user_name: "" },
-        { order_index: 3, role: "CHECKER", user_id: "", user_name: "" },
-    ]);
+    // const [users, setUsers] = useState([]);
+    // const [movementSteps, setMovementSteps] = useState([
+    //     { order_index: 1, role: "INITIALIZER", user_id: "", user_name: "" },
+    //     { order_index: 2, role: "MAKER", user_id: "", user_name: "" },
+    //     { order_index: 3, role: "CHECKER", user_id: "", user_name: "" },
+    // ]);
+
+    const [templateWorkflowConfig, setTemplateWorkflowConfig] = useState([]);
 
     const [loadingProjects, setLoadingProjects] = useState(true);
     const [loadingCategories, setLoadingCategories] = useState(false);
     const [loadingFormats, setLoadingFormats] = useState(false);
     const [loadingTemplate, setLoadingTemplate] = useState(false);
-    const [loadingUsers, setLoadingUsers] = useState(false);
+    // const [loadingUsers, setLoadingUsers] = useState(false);
     const [submitting, setSubmitting] = useState(false);
 
     // Load projects
@@ -154,6 +153,7 @@ const CreateSafetyInspection = () => {
         if (!format) {
             setTitle("");
             setQuestions([]);
+            setTemplateWorkflowConfig([]);
             return;
         }
         let alive = true;
@@ -164,6 +164,14 @@ const CreateSafetyInspection = () => {
                 const t = res?.data;
                 if (alive && t) {
                     setTitle(t.title || "");
+
+                    const savedWorkflow =
+                        t?.report_layout?.workflow_config && Array.isArray(t.report_layout.workflow_config)
+                            ? t.report_layout.workflow_config
+                            : [];
+
+                    setTemplateWorkflowConfig(savedWorkflow);
+
                     const qs = (t.questions ?? []).map((q) => ({
                         // Keep a stable local id for React and also store the original template question id
                         id: q.id ? `q-${q.id}` : generateId(),
@@ -176,6 +184,7 @@ const CreateSafetyInspection = () => {
                         })),
                         photo_required: !!q.photo_required,
                     }));
+
                     if (qs.length === 0) {
                         qs.push({
                             id: generateId(),
@@ -201,51 +210,51 @@ const CreateSafetyInspection = () => {
     }, [format]);
 
     // Load users - try project, then org, then creator (projectId set when project selected)
-    const extractUserList = (raw) => {
-        if (Array.isArray(raw)) return raw;
-        if (raw?.results && Array.isArray(raw.results)) return raw.results;
-        if (raw?.users && Array.isArray(raw.users)) return raw.users;
-        if (raw?.data && Array.isArray(raw.data)) return raw.data;
-        return [];
-    };
+    // const extractUserList = (raw) => {
+    //     if (Array.isArray(raw)) return raw;
+    //     if (raw?.results && Array.isArray(raw.results)) return raw.results;
+    //     if (raw?.users && Array.isArray(raw.users)) return raw.users;
+    //     if (raw?.data && Array.isArray(raw.data)) return raw.data;
+    //     return [];
+    // };
 
-    useEffect(() => {
-        if (!projectId && !orgId) {
-            setUsers([]);
-            return;
-        }
-        let alive = true;
-        (async () => {
-            try {
-                setLoadingUsers(true);
-                let list = [];
-                if (projectId) {
-                    try {
-                        const res = await getUsersByProject(projectId);
-                        list = extractUserList(res?.data);
-                    } catch (_) {}
-                }
-                if (list.length === 0 && orgId) {
-                    try {
-                        const res = await getUsersByOrganization(orgId);
-                        list = extractUserList(res?.data);
-                    } catch (_) {}
-                }
-                if (list.length === 0) {
-                    try {
-                        const res = await getUsersByCreator();
-                        list = extractUserList(res?.data);
-                    } catch (_) {}
-                }
-                if (alive) setUsers(Array.isArray(list) ? list : []);
-            } catch (e) {
-                if (alive) setUsers([]);
-            } finally {
-                if (alive) setLoadingUsers(false);
-            }
-        })();
-        return () => { alive = false; };
-    }, [projectId, orgId]);
+    // useEffect(() => {
+    //     if (!projectId && !orgId) {
+    //         setUsers([]);
+    //         return;
+    //     }
+    //     let alive = true;
+    //     (async () => {
+    //         try {
+    //             setLoadingUsers(true);
+    //             let list = [];
+    //             if (projectId) {
+    //                 try {
+    //                     const res = await getUsersByProject(projectId);
+    //                     list = extractUserList(res?.data);
+    //                 } catch (_) { }
+    //             }
+    //             if (list.length === 0 && orgId) {
+    //                 try {
+    //                     const res = await getUsersByOrganization(orgId);
+    //                     list = extractUserList(res?.data);
+    //                 } catch (_) { }
+    //             }
+    //             if (list.length === 0) {
+    //                 try {
+    //                     const res = await getUsersByCreator();
+    //                     list = extractUserList(res?.data);
+    //                 } catch (_) { }
+    //             }
+    //             if (alive) setUsers(Array.isArray(list) ? list : []);
+    //         } catch (e) {
+    //             if (alive) setUsers([]);
+    //         } finally {
+    //             if (alive) setLoadingUsers(false);
+    //         }
+    //     })();
+    //     return () => { alive = false; };
+    // }, [projectId, orgId]);
 
     const addQuestion = () => {
         setQuestions((prev) => [
@@ -291,12 +300,12 @@ const CreateSafetyInspection = () => {
             prev.map((q) =>
                 q.id === questionId
                     ? {
-                          ...q,
-                          options: [
-                              ...(q.options || []),
-                              { id: generateId(), label: `Option ${(q.options || []).length + 1}` },
-                          ],
-                      }
+                        ...q,
+                        options: [
+                            ...(q.options || []),
+                            { id: generateId(), label: `Option ${(q.options || []).length + 1}` },
+                        ],
+                    }
                     : q
             )
         );
@@ -307,11 +316,11 @@ const CreateSafetyInspection = () => {
             prev.map((q) =>
                 q.id === questionId
                     ? {
-                          ...q,
-                          options: (q.options || []).map((o) =>
-                              o.id === optionId ? { ...o, label } : o
-                          ),
-                      }
+                        ...q,
+                        options: (q.options || []).map((o) =>
+                            o.id === optionId ? { ...o, label } : o
+                        ),
+                    }
                     : q
             )
         );
@@ -327,42 +336,42 @@ const CreateSafetyInspection = () => {
         );
     };
 
-    const addMovementStep = () => {
-        const nextOrder = movementSteps.length + 1;
-        setMovementSteps((prev) => [
-            ...prev,
-            { order_index: nextOrder, role: "MAKER", user_id: "", user_name: "" },
-        ]);
-    };
+    // const addMovementStep = () => {
+    //     const nextOrder = movementSteps.length + 1;
+    //     setMovementSteps((prev) => [
+    //         ...prev,
+    //         { order_index: nextOrder, role: "MAKER", user_id: "", user_name: "" },
+    //     ]);
+    // };
 
-    const updateMovementStep = (idx, field, value) => {
-        setMovementSteps((prev) =>
-            prev.map((u, i) => {
-                if (i !== idx) return u;
-                const updated = { ...u, [field]: value };
-                if (field === "user_id") {
-                    const usr = users.find((x) => String(x.id) === String(value));
-                    updated.user_name = usr ? (usr.name || usr.first_name || usr.username || "") : "";
-                }
-                return updated;
-            })
-        );
-    };
+    // const updateMovementStep = (idx, field, value) => {
+    //     setMovementSteps((prev) =>
+    //         prev.map((u, i) => {
+    //             if (i !== idx) return u;
+    //             const updated = { ...u, [field]: value };
+    //             if (field === "user_id") {
+    //                 const usr = users.find((x) => String(x.id) === String(value));
+    //                 updated.user_name = usr ? (usr.name || usr.first_name || usr.username || "") : "";
+    //             }
+    //             return updated;
+    //         })
+    //     );
+    // };
 
-    const removeMovementStep = (idx) => {
-        setMovementSteps((prev) => {
-            const next = prev.filter((_, i) => i !== idx);
-            return next.map((u, i) => ({ ...u, order_index: i + 1 }));
-        });
-    };
+    // const removeMovementStep = (idx) => {
+    //     setMovementSteps((prev) => {
+    //         const next = prev.filter((_, i) => i !== idx);
+    //         return next.map((u, i) => ({ ...u, order_index: i + 1 }));
+    //     });
+    // };
 
     const handleSubmit = async () => {
         if (!projectId || !orgId || !format) {
             showToast("Please select Project, Category, and Format", "error");
             return;
         }
-        const assignments = movementSteps
-            .filter((u) => u.user_id)
+        const assignments = (templateWorkflowConfig || [])
+            .filter((u) => u.role && u.user_id)
             .map((u, i) => ({
                 order_index: i + 1,
                 role: u.role,
@@ -370,7 +379,10 @@ const CreateSafetyInspection = () => {
                 user_name: u.user_name || "",
             }));
         if (assignments.length === 0) {
-            showToast("Please assign at least one user in Checklist Movement", "error");
+            showToast(
+                "Selected format does not have Flow Config. Please update the safety setup template.",
+                "error"
+            );
             return;
         }
 
@@ -409,8 +421,8 @@ const CreateSafetyInspection = () => {
 
     const handleCancel = () => navigate("/safetyInspections");
 
-    const userLabel = (u) =>
-        u?.name || [u?.first_name, u?.last_name].filter(Boolean).join(" ") || u?.username || `User #${u?.id}`;
+    // const userLabel = (u) =>
+    //     u?.name || [u?.first_name, u?.last_name].filter(Boolean).join(" ") || u?.username || `User #${u?.id}`;
 
     return (
         <div className="min-h-screen bg-gray-50">
@@ -577,14 +589,12 @@ const CreateSafetyInspection = () => {
                                         onClick={() =>
                                             updateQuestion(q.id, "photo_required", !q.photo_required)
                                         }
-                                        className={`w-10 h-5 rounded-full transition ${
-                                            q.photo_required ? "bg-orange-500" : "bg-gray-300"
-                                        }`}
+                                        className={`w-10 h-5 rounded-full transition ${q.photo_required ? "bg-orange-500" : "bg-gray-300"
+                                            }`}
                                     >
                                         <div
-                                            className={`h-5 w-5 bg-white rounded-full shadow transform transition ${
-                                                q.photo_required ? "translate-x-5" : ""
-                                            }`}
+                                            className={`h-5 w-5 bg-white rounded-full shadow transform transition ${q.photo_required ? "translate-x-5" : ""
+                                                }`}
                                         />
                                     </button>
                                 </div>
@@ -601,7 +611,7 @@ const CreateSafetyInspection = () => {
                 </div>
 
                 {/* Checklist Movement - dynamic workflow: role + user per step */}
-                <div className="bg-white border rounded-lg p-5">
+                {/* <div className="bg-white border rounded-lg p-5">
                     <h2 className="font-semibold mb-4">Checklist Movement</h2>
                     <p className="text-sm text-gray-500 mb-4">
                         Define the workflow. Choose role and user for each step. Manager can decide the order (e.g. Checker first, then Maker).
@@ -661,7 +671,7 @@ const CreateSafetyInspection = () => {
                             <Plus size={16} /> Add Step
                         </button>
                     </div>
-                </div>
+                </div> */}
 
                 {/* Actions */}
                 <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">

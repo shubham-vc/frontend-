@@ -16,6 +16,7 @@ import { getCurrentUserId } from "../../../../../../utils/UserUtils";
 import { approveSafetyChecklist, getSafetyChecklist, listSafetyChecklists, rejectSafetyChecklist, resolveActiveProjectId } from "../../../../../../api";
 import { showToast } from "../../../../../../utils/toast";
 import SignatureCanvas from "react-signature-canvas";
+import SafetyChecklistHistoryModal from "../../SafetyChecklistHistoryModal";
 
 // ─── Shared inline UI helpers ────────────────────────────────
 const QuestionBadge = ({ number }) => (
@@ -24,17 +25,51 @@ const QuestionBadge = ({ number }) => (
     </span>
 );
 
-const PhotoViewButton = ({ url, label = "View Photo" }) => (
-    <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 hover:border-blue-300"
-    >
-        <Eye className="h-3.5 w-3.5" />
-        {label}
-    </a>
-);
+
+const resolveMediaUrl = (path) => {
+    if (!path) return null;
+    if (path.startsWith("http://") || path.startsWith("https://")) return path;
+
+    const base =
+        window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost"
+            ? "http://127.0.0.1:8001"
+            : "https://konstruct.world/checklist";
+
+    const clean = path.startsWith("/") ? path : `/${path}`;
+    return `${base}${clean}`;
+};
+
+const resolveProjectIdFromUserAccess = () => {
+    try {
+        const raw = localStorage.getItem("USER_DATA");
+        const user = raw && raw !== "undefined" ? JSON.parse(raw) : null;
+
+        const access = Array.isArray(user?.accesses)
+            ? user.accesses.find((a) => a?.active && a?.project_id)
+            : null;
+
+        return access?.project_id || "";
+    } catch {
+        return "";
+    }
+};
+
+const PhotoViewButton = ({ url, label = "View Photo" }) => {
+    const finalUrl = resolveMediaUrl(url);
+    if (!finalUrl) return null;
+
+    return (
+        <a
+            href={finalUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 hover:border-blue-300"
+        >
+            <Eye className="h-3.5 w-3.5" />
+            {label}
+        </a>
+    );
+};
 
 const NoPhotoLabel = () => (
     <span className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-border bg-muted/50 px-3 py-1.5 text-xs text-muted-foreground">
@@ -46,7 +81,7 @@ const NoPhotoLabel = () => (
 const PhotoUploadArea = ({ id, previewBase64, onFileChange, label = "Attach photo" }) => {
     const previewUrl = previewBase64
         ? typeof previewBase64 === "string"
-            ? previewBase64
+            ? resolveMediaUrl(previewBase64)
             : URL.createObjectURL(previewBase64)
         : null;
 
@@ -127,6 +162,40 @@ const RemarksBubble = ({ label, text }) => (
     </div>
 );
 
+const ReadOnlyOptionButtons = ({ options = [], value }) => {
+    const normalizedOptions =
+        Array.isArray(options) && options.length ? options : ["Yes", "No", "N/A"];
+
+    return (
+        <div className="flex flex-wrap gap-2">
+            {normalizedOptions.map((opt) => {
+                const label =
+                    typeof opt === "string"
+                        ? opt
+                        : opt?.label || opt?.name || opt?.title || "";
+
+                if (!label) return null;
+
+                const active =
+                    String(value || "").trim().toLowerCase() ===
+                    String(label || "").trim().toLowerCase();
+
+                return (
+                    <span
+                        key={label}
+                        className={`rounded-lg border px-4 py-2 text-sm font-semibold ${active
+                            ? "border-orange-500 bg-orange-500 text-white shadow-sm"
+                            : "border-gray-200 bg-gray-50 text-gray-400"
+                            }`}
+                    >
+                        {label}
+                    </span>
+                );
+            })}
+        </div>
+    );
+};
+
 // ─────────────────────────────────────────────
 // CheckerDashboard
 // ─────────────────────────────────────────────
@@ -142,14 +211,19 @@ export default function CheckerDashboard() {
     const [detailLoading, setDetailLoading] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [view, setView] = useState("dashboard"); // "dashboard" | "inspection" | "verification"
-    const [inspectionAnswers, setInspectionAnswers] = useState({});
-    const [verificationAnswers, setVerificationAnswers] = useState({});
+    const [checkerComments, setCheckerComments] = useState({});
     const [reviewerMedia, setReviewerMedia] = useState({});
     const [inspectionRemarks, setInspectionRemarks] = useState({});
     const [verificationRemarks, setVerificationRemarks] = useState({});
     const [isSignatureModalOpen, setIsSignatureModalOpen] = useState(false);
     const [pendingApprovePayload, setPendingApprovePayload] = useState(null);
     const [signatureSubmitting, setSignatureSubmitting] = useState(false);
+
+    const [pendingRejectPayload, setPendingRejectPayload] = useState(null);
+    const [signaturePurpose, setSignaturePurpose] = useState(null);
+
+    const [historyChecklist, setHistoryChecklist] = useState(null);
+
     const sigCanvasRef = useRef(null);
 
     // ── data fetching ───────────────────────────────────────────
@@ -185,7 +259,13 @@ export default function CheckerDashboard() {
                                 .flatMap((item) => item.submissions || [])
                                 .filter(Boolean) || [];
                         const hasReworkPending = allSubs.some(
-                            (s) => s.status === "pending_checker" && s.checker_id != null
+                            (s) =>
+                                s.status === "pending_checker" &&
+                                (
+                                    s.is_resubmitted_after_rejection ||
+                                    s.latest_checker_reject_remarks ||
+                                    s.latest_checker_reject_photo_url
+                                )
                         );
                         return [c.id, hasReworkPending ? "pending" : "assigned"];
                     } catch {
@@ -203,9 +283,14 @@ export default function CheckerDashboard() {
         }
     };
 
+
     useEffect(() => {
-        setProjectId(String(resolveActiveProjectId?.() || ""));
+        const activeProjectId =
+            resolveActiveProjectId?.() || resolveProjectIdFromUserAccess();
+
+        setProjectId(String(activeProjectId || ""));
     }, []);
+
 
     useEffect(() => {
         fetchList();
@@ -219,22 +304,25 @@ export default function CheckerDashboard() {
     const checkerPending = asChecker.filter(
         (c) => c.status === "in_progress" && checkerBucketByChecklist[c.id] === "pending"
     );
-    const checkerCompleted = asChecker.filter((c) => c.status === "completed");
+    const checkerCompleted = asChecker.filter((c) => c.status === "completed"   );
 
     const pendingCheckerItems =
-        detail?.items?.flatMap((item) => {
-            const subs = item.submissions || [];
-            return subs
-                .filter((s) => s.status === "pending_checker" && s.checker_id != null)
-                .map((sub) => ({ item, sub }));
-        }) ?? [];
+        detail?.items
+            ?.map((item) => {
+                const sub = (item.submissions || []).find(
+                    (s) => s.status === "pending_checker"
+                );
+
+                return sub ? { item, sub } : null;
+            })
+            .filter(Boolean) ?? [];
 
     // ── navigation ──────────────────────────────────────────────
     const backToDashboard = () => {
         setView("dashboard");
         setDetail(null);
-        setInspectionAnswers({});
-        setVerificationAnswers({});
+        // setInspectionAnswers({});
+        // setVerificationAnswers({});
         setReviewerMedia({});
         setInspectionRemarks({});
         setVerificationRemarks({});
@@ -246,7 +334,7 @@ export default function CheckerDashboard() {
     const openAssignedInspection = async (cl) => {
         setDetail(null);
         setDetailLoading(true);
-        setInspectionAnswers({});
+        // setInspectionAnswers({});
         setReviewerMedia({});
         setInspectionRemarks({});
         try {
@@ -260,7 +348,7 @@ export default function CheckerDashboard() {
                 );
                 if (sub) initial[sub.id] = null;
             });
-            setInspectionAnswers(initial);
+            // setInspectionAnswers(initial);
             setView("inspection");
         } catch (err) {
             showToast(err?.response?.data?.detail || "Failed to load checklist", "error");
@@ -272,7 +360,7 @@ export default function CheckerDashboard() {
     const openPendingVerification = async (cl) => {
         setDetail(null);
         setDetailLoading(true);
-        setVerificationAnswers({});
+        // setVerificationAnswers({});
         setReviewerMedia({});
         setVerificationRemarks({});
         try {
@@ -286,7 +374,7 @@ export default function CheckerDashboard() {
                     initial[match.id] = "yes";
                 }
             });
-            setVerificationAnswers(initial);
+            // setVerificationAnswers(initial);
             setView("verification");
         } catch (err) {
             showToast(err?.response?.data?.detail || "Failed to load checklist", "error");
@@ -296,153 +384,43 @@ export default function CheckerDashboard() {
     };
 
     // ── action handlers ─────────────────────────────────────────
-    const handleInspectionAnswer = (submissionId, value) =>
-        setInspectionAnswers((prev) => ({ ...prev, [submissionId]: value }));
 
-    const handleInspectionSubmit = async () => {
-        if (!detail) return;
-        const inspectionRows = (detail.items || [])
+
+    const getPendingCheckerRows = () =>
+        (detail?.items || [])
             .map((item) => {
                 const sub = (item.submissions || []).find(
-                    (s) => s && s.status === "pending_checker" && s.checker_id == null
+                    (s) => s.status === "pending_checker"
                 );
+
                 return sub ? { item, sub } : null;
             })
             .filter(Boolean);
-        const allSubs = inspectionRows.map(({ sub }) => sub);
-        if (allSubs.length === 0) { showToast("No items to inspect", "error"); return; }
-        const missingRequiredPhoto = inspectionRows.find(
-            ({ item, sub }) => item.photo_required && !(reviewerMedia[sub.id] || sub.has_photo)
-        );
-        if (missingRequiredPhoto) {
-            showToast(`Photo is required for "${missingRequiredPhoto.item.title}".`, "error");
-            return;
-        }
-        const naSubs = allSubs.filter((s) => inspectionAnswers[s.id] === "na");
-        const missingNaRemark = naSubs.find((s) => !(inspectionRemarks[s.id] || "").trim());
-        if (missingNaRemark) {
-            showToast("Please add remark for all N/A answers.", "error");
-            return;
-        }
 
-        const failIds = allSubs.filter((s) => inspectionAnswers[s.id] === "no").map((s) => s.id);
-        setSubmitting(true);
-        try {
-            if (failIds.length > 0) {
-                const rejections = failIds.map((submissionId) => ({
-                    submission_id: submissionId,
-                    checker_remarks: inspectionRemarks[submissionId] || "",
-                }));
-
-                const formData = new FormData();
-                formData.append("submission_ids", JSON.stringify(failIds));
-                formData.append("rejections", JSON.stringify(rejections));
-
-                rejections.forEach((rej) => {
-                    const file = reviewerMedia[rej.submission_id];
-                    if (file) {
-                        formData.append("reviewer_media", file);
-                    }
-                });
-
-                await rejectSafetyChecklist(detail.id, formData);
-                showToast("Inspection submitted. Fix requests sent to Maker.", "success");
-
-            } else {
-                const submissions = allSubs.map((sub) => {
-                    const row = {
-                        submission_id: sub.id,
-                        answer: inspectionAnswers[sub.id] || "yes",
-                    };
-
-                    if ((inspectionAnswers[sub.id] || "yes") === "na") {
-                        row.checker_remarks = (inspectionRemarks[sub.id] || "").trim();
-                    }
-
-                    return row;
-                });
-                setPendingApprovePayload({ submissions });
-                setIsSignatureModalOpen(true);
-                return;
-            }
-            backToDashboard();
-            fetchList();
-        } catch (err) {
-            showToast(err?.response?.data?.detail || "Submit inspection failed", "error");
-        } finally {
-            setSubmitting(false);
-        }
-    };
-
-    const handleVerificationAnswer = (submissionId, value) =>
-        setVerificationAnswers((prev) => ({ ...prev, [submissionId]: value }));
-
-    const handleVerificationSubmit = async () => {
+    const handleApproveChecklist = async () => {
         if (!detail) return;
-        const verificationRows = pendingCheckerItems || [];
-        const subs = verificationRows.map(({ sub }) => sub);
-        if (subs.length === 0) { showToast("No items pending verification", "error"); return; }
-        const missingRequiredPhoto = verificationRows.find(
-            ({ item, sub }) => item.photo_required && !(reviewerMedia[sub.id] || sub.has_photo)
+
+        const rows = getPendingCheckerRows();
+
+        if (!rows.length) {
+            showToast("No pending questions found.", "error");
+            return;
+        }
+
+        const formData = new FormData();
+
+        formData.append(
+            "submissions",
+            JSON.stringify(
+                rows.map(({ sub }) => ({
+                    submission_id: sub.id,
+                }))
+            )
         );
-        if (missingRequiredPhoto) {
-            showToast(`Photo is required for "${missingRequiredPhoto.item.title}".`, "error");
-            return;
-        }
-        const naSubs = subs.filter((s) => verificationAnswers[s.id] === "na");
-        const missingNaRemark = naSubs.find((s) => !(verificationRemarks[s.id] || "").trim());
-        if (missingNaRemark) {
-            showToast("Please add remark for all N/A answers.", "error");
-            return;
-        }
 
-        const rejectIds = subs.filter((s) => verificationAnswers[s.id] === "no").map((s) => s.id);
-        setSubmitting(true);
-        try {
-            if (rejectIds.length > 0) {
-                const rejections = rejectIds.map((submissionId) => ({
-                    submission_id: submissionId,
-                    checker_remarks: verificationRemarks[submissionId] || "",
-                }));
-
-                const formData = new FormData();
-                formData.append("submission_ids", JSON.stringify(rejectIds));
-                formData.append("rejections", JSON.stringify(rejections));
-
-                rejections.forEach((rej) => {
-                    const file = reviewerMedia[rej.submission_id];
-                    if (file) {
-                        formData.append("reviewer_media", file);
-                    }
-                });
-
-                await rejectSafetyChecklist(detail.id, formData);
-                showToast("Rejected fixes sent back to Maker.", "success");
-            } else {
-                const submissions = subs.map((sub) => {
-                    const row = {
-                        submission_id: sub.id,
-                        answer: verificationAnswers[sub.id] || "yes",
-                    };
-
-                    if ((verificationAnswers[sub.id] || "yes") === "na") {
-                        row.checker_remarks = (verificationRemarks[sub.id] || "").trim();
-                    }
-
-                    return row;
-                });
-
-                setPendingApprovePayload({ submissions });
-                setIsSignatureModalOpen(true);
-                return;
-            }
-            backToDashboard();
-            fetchList();
-        } catch (err) {
-            showToast(err?.response?.data?.detail || "Verification submit failed", "error");
-        } finally {
-            setSubmitting(false);
-        }
+        setPendingApprovePayload({ formData });
+        setSignaturePurpose("approve");
+        setIsSignatureModalOpen(true);
     };
 
     const handleCloseSignatureModal = () => {
@@ -453,45 +431,149 @@ export default function CheckerDashboard() {
     };
 
     const handleSubmitWithSignature = async () => {
-        if (!detail || !pendingApprovePayload) return;
+        if (!detail) return;
+
+        if (signaturePurpose === "approve" && !pendingApprovePayload) return;
+        if (signaturePurpose === "reject" && !pendingRejectPayload) return;
+
         if (!sigCanvasRef.current || sigCanvasRef.current.isEmpty()) {
             showToast("Please provide your signature.", "error");
             return;
         }
+
         const dataUrl = sigCanvasRef.current.toDataURL("image/png");
         const base64Part = dataUrl.split(",")[1] || "";
+
         if (!base64Part) {
             showToast("Could not capture signature. Try again.", "error");
             return;
         }
+
         const binary = atob(base64Part);
         const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+
+        for (let i = 0; i < binary.length; i += 1) {
+            bytes[i] = binary.charCodeAt(i);
+        }
+
         const signatureFile = new File(
             [bytes],
-            `checker-signature-${detail.id}.png`,
+            `checker-signature-${detail.id}-${Date.now()}.png`,
             { type: "image/png" }
         );
-        const formData = new FormData();
-        formData.append("submissions", JSON.stringify(pendingApprovePayload.submissions || []));
-        (pendingApprovePayload.submissions || []).forEach((sub) => {
-            const file = reviewerMedia[sub.submission_id];
-            if (file) {
-                formData.append("reviewer_media", file);
-            }
-        });
-        formData.append("checker_signature", signatureFile);
+
         setSignatureSubmitting(true);
+
         try {
-            await approveSafetyChecklist(detail.id, formData);
-            showToast("Verification approved successfully.", "success");
+            if (signaturePurpose === "reject") {
+                const formData = pendingRejectPayload || new FormData();
+
+                formData.append("checker_signature", signatureFile);
+
+                await rejectSafetyChecklist(detail.id, formData);
+
+                showToast("Checklist rejected and sent back to Maker.", "success");
+            } else {
+                const formData = pendingApprovePayload?.formData || new FormData();
+
+                if (!formData.has("submissions")) {
+                    formData.append(
+                        "submissions",
+                        JSON.stringify(pendingApprovePayload?.submissions || [])
+                    );
+                }
+
+                formData.append("checker_signature", signatureFile);
+
+                await approveSafetyChecklist(detail.id, formData);
+
+                showToast("Checklist approved successfully.", "success");
+            }
+
+            setPendingRejectPayload(null);
+            setPendingApprovePayload(null);
+            setSignaturePurpose(null);
+
             handleCloseSignatureModal();
             backToDashboard();
             fetchList();
         } catch (err) {
-            showToast(err?.response?.data?.detail || "Signature submit failed", "error");
+            showToast(
+                err?.response?.data?.detail ||
+                (signaturePurpose === "reject"
+                    ? "Reject checklist failed."
+                    : "Signature submit failed"),
+                "error"
+            );
         } finally {
             setSignatureSubmitting(false);
+        }
+    };
+
+    const handleRejectChecklist = async () => {
+        if (!detail) return;
+
+        const rows = getPendingCheckerRows();
+
+        const rejectedRows = rows.filter(({ sub }) => {
+            const comment = String(checkerComments[sub.id] || "").trim();
+            const file = reviewerMedia[sub.id];
+
+            return comment || file;
+        });
+
+        if (!rejectedRows.length) {
+            showToast(
+                "Add comment or photo on at least one question before rejecting.",
+                "error"
+            );
+            return;
+        }
+
+        const formData = new FormData();
+
+        const submissionIds = rejectedRows.map(({ sub }) => sub.id);
+
+        formData.append("submission_ids", JSON.stringify(submissionIds));
+
+        formData.append(
+            "rejections",
+            JSON.stringify(
+                rejectedRows.map(({ sub }) => ({
+                    submission_id: sub.id,
+                    checker_remarks: checkerComments[sub.id] || "",
+                }))
+            )
+        );
+
+        rejectedRows.forEach(({ sub }) => {
+            const file = reviewerMedia[sub.id];
+
+            if (file) {
+                formData.append(`reviewer_media_${sub.id}`, file);
+            }
+        });
+
+        setSubmitting(true);
+
+        try {
+
+            setPendingRejectPayload(formData);
+            setSignaturePurpose("reject");
+            setIsSignatureModalOpen(true);
+            return;
+
+            showToast("Checklist rejected and sent back to Maker.", "success");
+
+            backToDashboard();
+            fetchList();
+        } catch (err) {
+            showToast(
+                err?.response?.data?.detail || "Reject checklist failed.",
+                "error"
+            );
+        } finally {
+            setSubmitting(false);
         }
     };
 
@@ -532,10 +614,22 @@ export default function CheckerDashboard() {
                                 <div className="space-y-4">
                                     {(detail.items || []).map((item, idx) => {
                                         const sub = (item.submissions || []).find(
+
                                             (s) => s && s.status === "pending_checker" && s.checker_id == null
                                         );
+
+                                        const makerComment =
+                                            sub.latest_maker_remarks ||
+                                            sub.maker_remarks ||
+                                            "";
+
+                                        const makerPhoto =
+                                            sub.latest_maker_photo_url ||
+                                            sub.photo_url ||
+                                            "";
+
                                         if (!sub) return null;
-                                        const val = inspectionAnswers[sub.id];
+                                        const isResubmitted = !!sub.is_resubmitted_after_rejection;
                                         return (
                                             <div key={item.id} className="rounded-xl border bg-card p-5 shadow-sm transition-shadow hover:shadow-md">
                                                 <div className="mb-4 flex items-start gap-3">
@@ -544,47 +638,72 @@ export default function CheckerDashboard() {
                                                 </div>
 
                                                 <div className="space-y-3">
-                                                    <YesNoNaButtons value={val} onChange={(v) => handleInspectionAnswer(sub.id, v)} />
-                                                    {val === "na" && (
-                                                        <div>
-                                                            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                                                                Remark (required for N/A)
-                                                            </label>
-                                                            <textarea
-                                                                rows={2}
-                                                                value={inspectionRemarks[sub.id] || ""}
-                                                                onChange={(e) =>
-                                                                    setInspectionRemarks((prev) => ({
-                                                                        ...prev,
-                                                                        [sub.id]: e.target.value,
-                                                                    }))
-                                                                }
-                                                                className="w-full rounded-lg border border-border bg-muted/30 p-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
-                                                                placeholder="Write checker remark for N/A"
-                                                            />
-                                                        </div>
+                                                    {isResubmitted && (
+                                                        <span className="inline-flex rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+                                                            Re-submitted by Maker
+                                                        </span>
+                                                    )}
+
+                                                    <div>
+                                                        <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+                                                            Maker Answer
+                                                        </p>
+
+                                                        <ReadOnlyOptionButtons
+                                                            options={item.options}
+                                                            value={sub.latest_maker_answer}
+                                                        />
+                                                    </div>
+
+                                                    {makerComment && (
+                                                        <RemarksBubble
+                                                            label="Maker Comment"
+                                                            text={makerComment}
+                                                        />
                                                     )}
 
                                                     <div className="pt-1">
-                                                        {sub.has_photo && sub.photo_url ? (
-                                                            <PhotoViewButton url={sub.photo_url} label="View Maker Photo" />
+                                                        {makerPhoto ? (
+                                                            <PhotoViewButton
+                                                                url={makerPhoto}
+                                                                label="View Maker Photo"
+                                                            />
                                                         ) : (
                                                             <NoPhotoLabel />
                                                         )}
                                                     </div>
 
+                                                    <div>
+                                                        <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                                                            Checker Comment / Objection
+                                                        </label>
+
+                                                        <textarea
+                                                            rows={2}
+                                                            value={checkerComments[sub.id] || ""}
+                                                            onChange={(e) =>
+                                                                setCheckerComments((prev) => ({
+                                                                    ...prev,
+                                                                    [sub.id]: e.target.value,
+                                                                }))
+                                                            }
+                                                            className="w-full rounded-lg border border-border bg-muted/30 p-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/50 focus:outline-none focus:ring-2 focus-primary/20"
+                                                            placeholder="Add comment if you want to reject this question..."
+                                                        />
+                                                    </div>
+
                                                     <PhotoUploadArea
-                                                        id={`checker-insp-${sub.id}`}
+                                                        id={`checker-objection-${sub.id}`}
                                                         previewBase64={reviewerMedia[sub.id]}
-                                                        label={item.photo_required ? "Attach photo with your decision (required)" : "Attach photo with your decision (optional)"}
-                                                        onFileChange={async (e) => {
+                                                        label="Upload objection photo (optional)"
+                                                        onFileChange={(e) => {
                                                             const file = e.target.files?.[0];
                                                             if (!file) return;
-                                                            try {
-                                                                setReviewerMedia((prev) => ({ ...prev, [sub.id]: file }));
-                                                            } catch {
-                                                                showToast("Failed to read image file", "error");
-                                                            }
+
+                                                            setReviewerMedia((prev) => ({
+                                                                ...prev,
+                                                                [sub.id]: file,
+                                                            }));
                                                         }}
                                                     />
                                                 </div>
@@ -593,10 +712,23 @@ export default function CheckerDashboard() {
                                     })}
                                 </div>
 
-                                <div className="mt-6">
-                                    <button type="button" onClick={handleInspectionSubmit} disabled={submitting}
-                                        className="flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-orange-400 to-orange-500 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-orange-200 transition-all hover:shadow-xl hover:shadow-orange-300 disabled:opacity-60">
-                                        {submitting ? "Submitting…" : "Submit Inspection"}
+                                <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                    <button
+                                        type="button"
+                                        onClick={handleRejectChecklist}
+                                        disabled={submitting}
+                                        className="flex w-full items-center justify-center rounded-xl bg-red-500 px-4 py-3.5 text-sm font-bold text-white disabled:opacity-60"
+                                    >
+                                        {submitting ? "Submitting..." : "Reject Checklist"}
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={handleApproveChecklist}
+                                        disabled={submitting}
+                                        className="flex w-full items-center justify-center rounded-xl bg-green-600 px-4 py-3.5 text-sm font-bold text-white disabled:opacity-60"
+                                    >
+                                        {submitting ? "Submitting..." : "Approve Checklist"}
                                     </button>
                                 </div>
                             </section>
@@ -625,7 +757,18 @@ export default function CheckerDashboard() {
                                         <p className="py-8 text-center text-sm text-muted-foreground">No items pending verification.</p>
                                     ) : (
                                         pendingCheckerItems.map(({ item, sub }, idx) => {
-                                            const val = verificationAnswers[sub.id] || "yes";
+                                            const isResubmitted = !!sub.is_resubmitted_after_rejection;
+
+                                            const makerComment =
+                                                sub.latest_maker_remarks ||
+                                                sub.maker_remarks ||
+                                                "";
+
+                                            const makerPhoto =
+                                                sub.latest_maker_photo_url ||
+                                                sub.photo_url ||
+                                                "";
+
                                             return (
                                                 <div key={sub.id} className="rounded-xl border bg-card p-5 shadow-sm transition-shadow hover:shadow-md">
                                                     <div className="mb-4 flex items-start gap-3">
@@ -634,61 +777,95 @@ export default function CheckerDashboard() {
                                                     </div>
 
                                                     <div className="space-y-3">
-                                                        {sub.maker_remarks && (
-                                                            <RemarksBubble label="Fix Applied" text={sub.maker_remarks} />
-                                                        )}
-                                                        {sub.supervisor_remarks && (
-                                                            <RemarksBubble label="Supervisor" text={sub.supervisor_remarks} />
-                                                        )}
-                                                        {sub.checker_remarks && (
-                                                            <RemarksBubble label="Checker" text={sub.checker_remarks} />
+                                                        {isResubmitted && (
+                                                            <span className="inline-flex rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+                                                                Re-submitted by Maker
+                                                            </span>
                                                         )}
 
                                                         <div>
-                                                            {sub.has_photo && sub.photo_url ? (
-                                                                <PhotoViewButton url={sub.photo_url} label="View Current Photo" />
+                                                            <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+                                                                Maker Answer
+                                                            </p>
+
+                                                            <ReadOnlyOptionButtons
+                                                                options={item.options}
+                                                                value={sub.latest_maker_answer}
+                                                            />
+                                                        </div>
+
+                                                        {makerComment && (
+                                                            <RemarksBubble
+                                                                label="Maker Comment"
+                                                                text={makerComment}
+                                                            />
+                                                        )}
+
+                                                        {sub.supervisor_remarks && (
+                                                            <RemarksBubble
+                                                                label="Supervisor"
+                                                                text={sub.supervisor_remarks}
+                                                            />
+                                                        )}
+
+                                                        {sub.latest_checker_reject_remarks && (
+                                                            <RemarksBubble
+                                                                label="Previous Checker Objection"
+                                                                text={sub.latest_checker_reject_remarks}
+                                                            />
+                                                        )}
+
+                                                        <div className="pt-1">
+                                                            {makerPhoto ? (
+                                                                <PhotoViewButton
+                                                                    url={makerPhoto}
+                                                                    label="View Maker Photo"
+                                                                />
                                                             ) : (
                                                                 <NoPhotoLabel />
                                                             )}
                                                         </div>
 
+                                                        {sub.latest_checker_reject_photo_url && (
+                                                            <PhotoViewButton
+                                                                url={sub.latest_checker_reject_photo_url}
+                                                                label="View Previous Checker Photo"
+                                                            />
+                                                        )}
+
+                                                        <div>
+                                                            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                                                                Checker Comment / Objection
+                                                            </label>
+
+                                                            <textarea
+                                                                rows={2}
+                                                                value={checkerComments[sub.id] || ""}
+                                                                onChange={(e) =>
+                                                                    setCheckerComments((prev) => ({
+                                                                        ...prev,
+                                                                        [sub.id]: e.target.value,
+                                                                    }))
+                                                                }
+                                                                className="w-full rounded-lg border border-border bg-muted/30 p-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/50 focus:outline-none focus:ring-2 focus-primary/20"
+                                                                placeholder="Add comment if you want to reject this question..."
+                                                            />
+                                                        </div>
+
                                                         <PhotoUploadArea
-                                                            id={`checker-ver-${sub.id}`}
+                                                            id={`checker-objection-${sub.id}`}
                                                             previewBase64={reviewerMedia[sub.id]}
-                                                            label={item.photo_required ? "Attach photo with verification (required)" : "Attach photo with verification (optional)"}
-                                                            onFileChange={async (e) => {
+                                                            label="Upload objection photo (optional)"
+                                                            onFileChange={(e) => {
                                                                 const file = e.target.files?.[0];
                                                                 if (!file) return;
-                                                                try {
-                                                                    // const base64 = await fileToBase64(file);
-                                                                    // setReviewerMedia((prev) => ({ ...prev, [sub.id]: base64 }));
-                                                                    setReviewerMedia((prev) => ({ ...prev, [sub.id]: file }));
-                                                                } catch {
-                                                                    showToast("Failed to read image file", "error");
-                                                                }
+
+                                                                setReviewerMedia((prev) => ({
+                                                                    ...prev,
+                                                                    [sub.id]: file,
+                                                                }));
                                                             }}
                                                         />
-
-                                                        <YesNoNaButtons value={val} onChange={(v) => handleVerificationAnswer(sub.id, v)} />
-                                                        {val === "na" && (
-                                                            <div>
-                                                                <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                                                                    Remark (required for N/A)
-                                                                </label>
-                                                                <textarea
-                                                                    rows={2}
-                                                                    value={verificationRemarks[sub.id] || ""}
-                                                                    onChange={(e) =>
-                                                                        setVerificationRemarks((prev) => ({
-                                                                            ...prev,
-                                                                            [sub.id]: e.target.value,
-                                                                        }))
-                                                                    }
-                                                                    className="w-full rounded-lg border border-border bg-muted/30 p-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
-                                                                    placeholder="Write checker remark for N/A"
-                                                                />
-                                                            </div>
-                                                        )}
                                                     </div>
                                                 </div>
                                             );
@@ -698,10 +875,25 @@ export default function CheckerDashboard() {
 
                                 {pendingCheckerItems.length > 0 && (
                                     <div className="mt-6">
-                                        <button type="button" onClick={handleVerificationSubmit} disabled={submitting}
-                                            className="flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-orange-400 to-orange-500 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-orange-200 transition-all hover:shadow-xl hover:shadow-orange-300 disabled:opacity-60">
-                                            {submitting ? "Submitting…" : "Submit Verification"}
-                                        </button>
+                                        <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                            <button
+                                                type="button"
+                                                onClick={handleRejectChecklist}
+                                                disabled={submitting}
+                                                className="flex w-full items-center justify-center rounded-xl bg-red-500 px-4 py-3.5 text-sm font-bold text-white disabled:opacity-60"
+                                            >
+                                                {submitting ? "Submitting..." : "Reject Checklist"}
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                onClick={handleApproveChecklist}
+                                                disabled={submitting}
+                                                className="flex w-full items-center justify-center rounded-xl bg-green-600 px-4 py-3.5 text-sm font-bold text-white disabled:opacity-60"
+                                            >
+                                                {submitting ? "Submitting..." : "Approve Checklist"}
+                                            </button>
+                                        </div>
                                     </div>
                                 )}
                             </section>
@@ -821,9 +1013,13 @@ export default function CheckerDashboard() {
                                                             {item.created_at ? new Date(item.created_at).toLocaleDateString() : ""}
                                                         </p>
                                                     </div>
-                                                    <span className="rounded-full border border-green-200 bg-green-50 px-3 py-0.5 text-xs font-medium text-green-600">
-                                                        approved
-                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setHistoryChecklist(item)}
+                                                        className="rounded-lg border border-green-200 bg-green-50 px-3 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-100"
+                                                    >
+                                                        View History
+                                                    </button>
                                                 </div>
                                             ))
                                         )}
@@ -833,6 +1029,14 @@ export default function CheckerDashboard() {
                         )}
                     </>
                 )}
+
+                <SafetyChecklistHistoryModal
+                    open={!!historyChecklist}
+                    checklistId={historyChecklist?.id}
+                    title={historyChecklist?.name}
+                    onClose={() => setHistoryChecklist(null)}
+                />
+
                 {isSignatureModalOpen && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
                         <div className="w-full max-w-2xl rounded-xl bg-white p-5 shadow-xl">

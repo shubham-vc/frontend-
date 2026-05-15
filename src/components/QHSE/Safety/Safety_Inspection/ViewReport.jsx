@@ -11,6 +11,7 @@ const ViewReport = () => {
     const { id } = useParams();
     const navigate = useNavigate();
     const [pdfUrl, setPdfUrl] = useState(null);
+    const [rawPdfUrl, setRawPdfUrl] = useState(null);
     const [loading, setLoading] = useState(true);
     const [meta, setMeta] = useState(null);
     const [saving, setSaving] = useState(false);
@@ -29,7 +30,14 @@ const ViewReport = () => {
                     setLoading(false);
                     return;
                 }
-                const url = window.URL.createObjectURL(blob);
+
+                const rawUrl = window.URL.createObjectURL(blob);
+                const url = `${rawUrl}#zoom=page-width&view=FitH`;
+
+                setRawPdfUrl((prev) => {
+                    if (prev) window.URL.revokeObjectURL(prev);
+                    return rawUrl;
+                });
                 setPdfUrl(url);
             } catch (err) {
                 const msg =
@@ -59,8 +67,8 @@ const ViewReport = () => {
         loadPdf();
         return () => {
             alive = false;
-            if (pdfUrl) {
-                window.URL.revokeObjectURL(pdfUrl);
+            if (rawPdfUrl) {
+                window.URL.revokeObjectURL(rawPdfUrl);
             }
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -79,11 +87,14 @@ const ViewReport = () => {
             const res = await downloadSafetyReport(id, { mode: "view" });
             const blob = res?.data;
             if (blob) {
-                const url = window.URL.createObjectURL(blob);
-                setPdfUrl((prev) => {
+                const rawUrl = window.URL.createObjectURL(blob);
+                const url = `${rawUrl}#zoom=page-width&view=FitH`;
+
+                setRawPdfUrl((prev) => {
                     if (prev) window.URL.revokeObjectURL(prev);
-                    return url;
+                    return rawUrl;
                 });
+                setPdfUrl(url);
             }
         } catch (err) {
             const msg =
@@ -103,8 +114,8 @@ const ViewReport = () => {
     };
 
     return (
-        <div className="min-h-screen bg-content-bg p-4 sm:p-6">
-            <div className="mx-auto flex h-[calc(100vh-2rem)] max-w-6xl flex-col rounded-2xl bg-card p-3 shadow-sm sm:p-6">
+        <div className="min-h-screen bg-content-bg p-2 sm:p-3">
+            <div className="mx-auto flex h-[calc(100vh-1rem)] w-full max-w-[98vw] flex-col rounded-2xl bg-card p-2 shadow-sm sm:p-4">
                 {/* Header with Back */}
                 <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <button

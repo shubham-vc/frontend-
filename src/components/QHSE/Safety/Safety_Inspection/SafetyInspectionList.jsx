@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Shield, Search, Plus, Download, Eye } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { showToast } from "../../../../utils/toast";
+import SafetyChecklistHistoryModal from "./SafetyChecklistHistoryModal";
 import {
     listSafetyChecklists,
     getProjectsForCurrentUser,
@@ -19,6 +20,8 @@ const SafetyInspectionList = () => {
     const [loading, setLoading] = useState(true);
     const [loadingProjects, setLoadingProjects] = useState(true);
     const [error, setError] = useState(null);
+
+    const [historyChecklist, setHistoryChecklist] = useState(null);
 
     // Load projects
     useEffect(() => {
@@ -152,6 +155,7 @@ const SafetyInspectionList = () => {
                     </select>
 
                     <div className="hidden flex-1 sm:block" />
+                    
 
                     <button
                         onClick={handleCreate}
@@ -211,32 +215,26 @@ const SafetyInspectionList = () => {
                                         {statusDisplay(cl.status)}
                                     </span>
                                     <span className="flex items-center gap-3">
-                                        {cl.status === "completed" ? (
-                                            <>
-                                                {/* View Report */}
-                                                <button
-                                                    type="button"
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        navigate(`/safety/inspection-report/${cl.id}`);
-                                                    }}
-                                                    className="text-muted-foreground hover:text-primary transition-colors"
-                                                >
-                                                    <Eye size={18} />
-                                                </button>
+                                        {/* View Report */}
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                navigate(`/safety/inspection-report/${cl.id}`);
+                                            }}
+                                            className="text-muted-foreground hover:text-primary transition-colors"
+                                        >
+                                            <Eye size={18} />
+                                        </button>
 
-                                                {/* Download Report */}
-                                                <button
-                                                    type="button"
-                                                    onClick={(e) => handleDownloadReport(e, cl.id)}
-                                                    className="text-muted-foreground hover:text-primary transition-colors"
-                                                >
-                                                    <Download size={18} />
-                                                </button>
-                                            </>
-                                        ) : (
-                                            <span className="text-muted-foreground">—</span>
-                                        )}
+                                        {/* Download Report */}
+                                        <button
+                                            type="button"
+                                            onClick={(e) => handleDownloadReport(e, cl.id)}
+                                            className="text-muted-foreground hover:text-primary transition-colors"
+                                        >
+                                            <Download size={18} />
+                                        </button>
                                     </span>
                                 </div>
                             ))}

@@ -571,7 +571,7 @@ function Header() {
               to="/safety/my-sessions"
               className="font-medium flex items-center gap-1"
               style={{ color: textColor, textDecoration: "none" }}
-              title="Safety"
+              title="Safety Session"
             >
               Safety
             </NavLink>
@@ -586,6 +586,17 @@ function Header() {
               title="Safety Inspection"
             >
               Safety Inspection
+            </NavLink>
+          )}
+
+          {showSafetyForUserOnly && (
+            <NavLink
+              to="/safety"
+              className="font-medium flex items-center gap-1"
+              style={{ color: textColor, textDecoration: "none" }}
+              title="Safety"
+            >
+              Safety
             </NavLink>
           )}
 

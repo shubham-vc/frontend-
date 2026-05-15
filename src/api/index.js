@@ -858,6 +858,42 @@ export const updateSafetyReportMeta = (id, payload) =>
     headers: { "Content-Type": "application/json" },
   });
 
+
+export const createAndSubmitSafetyChecklist = (payload) =>
+  NEWchecklistInstance.post("/safety/checklists/create-and-submit/", payload, {
+    params: {
+      org_id: resolveOrgId(),
+    },
+    headers:
+      payload instanceof FormData
+        ? undefined
+        : { "Content-Type": "application/json" },
+  });
+
+
+export const getSafetyChecklistHistory = (id, params = {}) =>
+  NEWchecklistInstance.get(`/safety/checklists/${id}/history/`, {
+    params: {
+      org_id: params.org_id ?? resolveOrgId(),
+    },
+    headers: { "Content-Type": "application/json" },
+  });
+
+// ###################################################################################################
+
+const resolveMediaUrl = (path) => {
+  if (!path) return null;
+  if (path.startsWith("http://") || path.startsWith("https://")) return path;
+
+  const base =
+    window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost"
+      ? "http://127.0.0.1:8001"
+      : "https://konstruct.world";
+
+  const clean = path.startsWith("/") ? path : `/${path}`;
+  return `${base}${clean}`;
+};
+
 // ---- Permit To Work (PTW) ----
 
 // Templates

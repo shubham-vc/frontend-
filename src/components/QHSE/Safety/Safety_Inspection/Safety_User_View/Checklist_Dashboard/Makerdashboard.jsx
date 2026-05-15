@@ -10,12 +10,26 @@ import {
     Check,
     Upload,
     X as XIcon,
+    Plus,
+    ClipboardList,
 } from "lucide-react";
 import SignatureCanvas from "react-signature-canvas";
 
-import { getSafetyChecklist, listSafetyChecklists, resolveActiveProjectId, submitSafetyChecklist } from "../../../../../../api";
+import {
+    getSafetyChecklist,
+    getSafetyTemplate,
+    listSafetyCategories,
+    listSafetyChecklists,
+    listSafetyTemplates,
+    resolveActiveProjectId,
+    resolveOrgId,
+    submitSafetyChecklist,
+    createAndSubmitSafetyChecklist,
+} from "../../../../../../api";
 import { showToast } from "../../../../../../utils/toast";
-import { fileToBase64, getCurrentUserId } from "../../../../../../utils/UserUtils";
+import { getCurrentUserId } from "../../../../../../utils/UserUtils";
+
+import SafetyChecklistHistoryModal from "../../SafetyChecklistHistoryModal";
 
 const MAKER_QUEUE_STATUSES = [
     "Pending for Maker",
@@ -65,55 +79,45 @@ const QuestionBadge = ({ number }) => (
     </span>
 );
 
-const PhotoViewButton = ({ url, label = "View Photo" }) => (
-    <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 hover:border-blue-300"
-    >
-        <Eye className="h-3.5 w-3.5" />
-        {label}
-    </a>
-);
+
+const resolveMediaUrl = (path) => {
+    if (!path) return null;
+    if (path.startsWith("http://") || path.startsWith("https://")) return path;
+
+    const base =
+        window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost"
+            ? "http://127.0.0.1:8001"
+            : "https://konstruct.world/checklist";
+
+    const clean = path.startsWith("/") ? path : `/${path}`;
+    return `${base}${clean}`;
+};
 
 
+const PhotoViewButton = ({ url, label = "View Photo" }) => {
+    const finalUrl = resolveMediaUrl(url);
+    if (!finalUrl) return null;
 
-// const PhotoUploadArea = ({ id, previewBase64, onFileChange, label = "Attach photo" }) => (
-//     <div className="mt-3">
-//         <p className="mb-1.5 text-xs font-medium text-muted-foreground">{label}</p>
-//         {previewBase64 ? (
-//             <div className="relative inline-block">
-//                 <img src={previewUrl} alt="Preview" className="h-20 w-20 rounded-lg border border-border object-cover shadow-sm" />
-//                 <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-green-500 text-white shadow">
-//                     <Check className="h-3 w-3" />
-//                 </span>
-//             </div>
-//         ) : (
-//             <label
-//                 htmlFor={`photo-upload-${id}`}
-//                 className="flex cursor-pointer items-center gap-2 rounded-lg border-2 border-dashed border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:bg-muted/60"
-//             >
-//                 <Upload className="h-4 w-4" />
-//                 <span>Click to upload or take a photo</span>
-//             </label>
-//         )}
-//         <input
-//             id={`photo-upload-${id}`}
-//             type="file"
-//             accept="image/*"
-//             onChange={onFileChange}
-//             className="hidden"
-//         />
-//     </div>
-// );
+    return (
+        <a
+            href={finalUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 hover:border-blue-300"
+        >
+            <Eye className="h-3.5 w-3.5" />
+            {label}
+        </a>
+    );
+};
+
 
 
 
 const PhotoUploadArea = ({ id, previewBase64, onFileChange, label = "Attach photo" }) => {
     const previewUrl = previewBase64
         ? typeof previewBase64 === "string"
-            ? previewBase64
+            ? resolveMediaUrl(previewBase64)
             : URL.createObjectURL(previewBase64)
         : null;
 
@@ -154,6 +158,43 @@ const PhotoUploadArea = ({ id, previewBase64, onFileChange, label = "Attach phot
 };
 
 
+const TemplateOptionButtons = ({ options = [], value, onChange }) => {
+    const normalizedOptions = Array.isArray(options) && options.length
+        ? options
+        : ["Yes", "No", "N/A"];
+
+    return (
+        <div className="flex flex-wrap gap-2">
+            {normalizedOptions.map((opt) => {
+                const label =
+                    typeof opt === "string"
+                        ? opt
+                        : opt?.label || opt?.name || opt?.title || "";
+
+                if (!label) return null;
+
+                const active = value === label;
+
+                return (
+                    <button
+                        key={label}
+                        type="button"
+                        onClick={() => onChange(label)}
+                        className={`rounded-lg border px-4 py-2 text-sm font-semibold transition ${active
+                            ? "border-orange-500 bg-orange-500 text-white shadow-sm"
+                            : "border-gray-200 bg-white text-gray-700 hover:bg-orange-50"
+                            }`}
+                    >
+                        {label}
+                    </button>
+                );
+            })}
+        </div>
+    );
+};
+
+
+
 const RemarksBubble = ({ label, text }) => (
     <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
         <span className="font-semibold">{label}:</span> {text}
@@ -167,6 +208,22 @@ export default function MakerDashboard() {
     const userId = getCurrentUserId();
 
     const [projectId, setProjectId] = useState("");
+    const [orgId, setOrgId] = useState("");
+    const [templates, setTemplates] = useState([]);
+    const [templatesLoading, setTemplatesLoading] = useState(false);
+    const [selectedTemplateId, setSelectedTemplateId] = useState("");
+    const [selectedTemplate, setSelectedTemplate] = useState(null);
+    const [templateLoading, setTemplateLoading] = useState(false);
+    const [createAnswers, setCreateAnswers] = useState({});
+    const [createRemarks, setCreateRemarks] = useState({});
+    const [createMedia, setCreateMedia] = useState({});
+    const [reportMeta, setReportMeta] = useState({
+        make_model: "",
+        identification_no: "",
+        location: "",
+        name_of_operator: "",
+    });
+
     const [checklists, setChecklists] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
@@ -176,9 +233,16 @@ export default function MakerDashboard() {
     const [view, setView] = useState("dashboard"); // "dashboard" | "maker_fix"
     const [makerRemarks, setMakerRemarks] = useState({});
     const [makerMedia, setMakerMedia] = useState({});
+    const [makerAnswers, setMakerAnswers] = useState({});
     const [isMakerSignatureModalOpen, setIsMakerSignatureModalOpen] = useState(false);
     const [pendingSubmitPayload, setPendingSubmitPayload] = useState(null);
     const [signatureSubmitting, setSignatureSubmitting] = useState(false);
+
+    const [signaturePurpose, setSignaturePurpose] = useState(null);
+    const [pendingCreateSubmitFormData, setPendingCreateSubmitFormData] = useState(null);
+
+    const [historyChecklist, setHistoryChecklist] = useState(null);
+
     const sigCanvasRef = useRef(null);
 
     // ── data fetching ───────────────────────────────────────────
@@ -201,13 +265,159 @@ export default function MakerDashboard() {
         }
     };
 
+
+    const loadCreateTemplates = async () => {
+        if (!projectId || !orgId) {
+            showToast("Project or organization not found.", "error");
+            return;
+        }
+
+        setTemplatesLoading(true);
+
+        try {
+            const catRes = await listSafetyCategories({
+                org_id: orgId,
+                project_id: projectId,
+                active: true,
+            });
+
+            const catRaw = catRes?.data;
+            const categories = Array.isArray(catRaw) ? catRaw : catRaw?.results ?? [];
+
+            const safetyCategory =
+                categories.find(
+                    (c) => String(c.name || "").trim().toLowerCase() === "safety checklist"
+                ) || categories[0];
+
+            if (!safetyCategory) {
+                setTemplates([]);
+                showToast("Safety Checklist category not found.", "error");
+                return;
+            }
+
+            const tplRes = await listSafetyTemplates({
+                org_id: orgId,
+                project_id: projectId,
+                category: safetyCategory.id,
+                status: "ACTIVE",
+                is_latest: true,
+            });
+
+            const tplRaw = tplRes?.data;
+            const list = Array.isArray(tplRaw) ? tplRaw : tplRaw?.results ?? [];
+
+            setTemplates(list);
+        } catch (err) {
+            showToast(
+                err?.response?.data?.detail || "Failed to load safety checklists.",
+                "error"
+            );
+        } finally {
+            setTemplatesLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        if (view === "create" && projectId && orgId) {
+            loadCreateTemplates();
+        }
+    }, [view, projectId, orgId]);
+
+
+
+    useEffect(() => {
+        if (!selectedTemplateId) {
+            setSelectedTemplate(null);
+            setCreateAnswers({});
+            setCreateRemarks({});
+            setCreateMedia({});
+            return;
+        }
+
+        let alive = true;
+
+        const loadTemplateDetail = async () => {
+            setTemplateLoading(true);
+
+            try {
+                const res = await getSafetyTemplate(selectedTemplateId);
+                const data = res?.data || null;
+
+                if (!alive) return;
+
+                setSelectedTemplate(data);
+
+                const headerMeta = data?.report_header_meta || {};
+
+                setReportMeta({
+                    make_model: headerMeta.make_model || "",
+                    identification_no: headerMeta.identification_no || "",
+                    location: headerMeta.location || "",
+                    name_of_operator: headerMeta.name_of_operator || "",
+                });
+
+                const initialAnswers = {};
+                const initialRemarks = {};
+
+                (data?.questions || []).forEach((q) => {
+                    initialAnswers[q.id] = "";
+                    initialRemarks[q.id] = "";
+                });
+
+                setCreateAnswers(initialAnswers);
+                setCreateRemarks(initialRemarks);
+                setCreateMedia({});
+            } catch (err) {
+                showToast(
+                    err?.response?.data?.detail || "Failed to load checklist questions.",
+                    "error"
+                );
+            } finally {
+                if (alive) setTemplateLoading(false);
+            }
+        };
+
+        loadTemplateDetail();
+
+        return () => {
+            alive = false;
+        };
+    }, [selectedTemplateId]);
+
+
     useEffect(() => {
         setProjectId(String(resolveActiveProjectId?.() || ""));
+        setOrgId(String(resolveOrgId?.() || ""));
     }, []);
 
     useEffect(() => {
         fetchList();
     }, [userId, projectId]);
+
+
+    const openCreateChecklist = () => {
+        setSelectedTemplateId("");
+        setSelectedTemplate(null);
+        setCreateAnswers({});
+        setCreateRemarks({});
+        setCreateMedia({});
+        setView("create");
+    };
+
+    const backFromCreate = () => {
+        setSelectedTemplateId("");
+        setSelectedTemplate(null);
+        setCreateAnswers({});
+        setCreateRemarks({});
+        setCreateMedia({});
+        setReportMeta({
+            make_model: "",
+            identification_no: "",
+            location: "",
+            name_of_operator: "",
+        });
+        setView("dashboard");
+    };
 
     // ── derived lists ───────────────────────────────────────────
     const isMakerTurn = (c) =>
@@ -247,15 +457,28 @@ export default function MakerDashboard() {
         return `${n} rejected point${n === 1 ? "" : "s"}`;
     };
 
-    const makerEditableItems =
+    const MAKER_REJECTED_STATUSES = [
+        "rejected_by_checker",
+        "rejected_by_supervisor",
+    ];
+
+    const makerFixItems =
         detail?.items
             ?.map((item) => {
-                const sub = (item.submissions || []).find((s) =>
-                    MAKER_QUEUE_STATUSES.includes(s.status)
-                );
-                return sub ? { item, sub } : null;
+                const sub = (item.submissions || [])[0];
+
+                if (!sub) return null;
+
+                return {
+                    item,
+                    sub,
+                    editable: MAKER_REJECTED_STATUSES.includes(sub.status),
+                    highlighted: MAKER_REJECTED_STATUSES.includes(sub.status),
+                };
             })
             .filter(Boolean) ?? [];
+
+    const makerEditableItems = makerFixItems.filter((row) => row.editable);
 
     // ── navigation ──────────────────────────────────────────────
     const backToDashboard = () => {
@@ -263,6 +486,7 @@ export default function MakerDashboard() {
         setDetail(null);
         setMakerRemarks({});
         setMakerMedia({});
+        setMakerAnswers({});
         setIsMakerSignatureModalOpen(false);
         setPendingSubmitPayload(null);
         if (sigCanvasRef.current) sigCanvasRef.current.clear();
@@ -279,13 +503,22 @@ export default function MakerDashboard() {
             const data = res?.data || null;
             setDetail(data);
             const initialRemarks = {};
+            const initialAnswers = {};
+
             (data?.items || []).forEach((entry) => {
-                const match = (entry.submissions || []).find((s) =>
-                    MAKER_QUEUE_STATUSES.includes(s.status)
-                );
-                if (match) initialRemarks[match.id] = "";
+                const sub = (entry.submissions || [])[0];
+
+                if (!sub) return;
+
+                initialRemarks[sub.id] =
+                    sub.latest_maker_remarks || sub.maker_remarks || "";
+
+                initialAnswers[sub.id] =
+                    sub.latest_maker_answer || "";
             });
+
             setMakerRemarks(initialRemarks);
+            setMakerAnswers(initialAnswers);
             setView("maker_fix");
         } catch (err) {
             showToast(err?.response?.data?.detail || "Failed to load checklist", "error");
@@ -338,98 +571,33 @@ export default function MakerDashboard() {
     const handleSubmitAllFixes = async () => {
         if (!detail) return;
 
-        const submissions = (detail.items || [])
-            .map((item) => {
-                const sub = (item.submissions || []).find((s) =>
-                    MAKER_QUEUE_STATUSES.includes(s.status)
-                );
-                if (!sub) return null;
+        const submissions = makerFixItems
+            .filter(({ editable }) => editable)
+            .map(({ sub }) => ({
+                submission_id: sub.id,
+                answer: makerAnswers[sub.id] || "",
+                maker_remarks: makerRemarks[sub.id] ?? "",
+            }));
 
-                return {
-                    submission_id: sub.id,
-                    maker_remarks: makerRemarks[sub.id] ?? "",
-                };
-            })
-            .filter(Boolean);
-
-        const isBulk = !submissions.length;
-
-        if (shouldShowMakerSignatureModal(detail, submissions, isBulk)) {
-            setPendingSubmitPayload({ submissions });
-            setIsMakerSignatureModalOpen(true);
+        if (!submissions.length) {
+            showToast("No rejected questions to submit.", "error");
             return;
         }
 
-        // ✅ Build FormData
-        const formData = new FormData();
-        formData.append("submissions", JSON.stringify(submissions));
+        const missingAnswer = submissions.find((s) => !s.answer);
 
-        // ✅ Attach files
-        submissions.forEach((sub) => {
-            const file = makerMedia[sub.submission_id];
-            if (file) {
-                formData.append("maker_media", file);
-            }
-        });
-
-        setSubmitting(true);
-        try {
-            await submitSafetyChecklist(detail.id, formData);
-            showToast("Submitted successfully", "success");
-            backToDashboard();
-            fetchList();
-        } catch (err) {
-            showToast(err?.response?.data?.detail || "Submit failed", "error");
-        } finally {
-            setSubmitting(false);
+        if (missingAnswer) {
+            showToast("Please answer all rejected questions.", "error");
+            return;
         }
+
+        // IMPORTANT:
+        // Re-submit must always go through maker signature modal.
+        // Do not directly call submitSafetyChecklist here.
+        setPendingSubmitPayload({ submissions });
+        setSignaturePurpose("submit_fix");
+        setIsMakerSignatureModalOpen(true);
     };
-
-
-    // const handleSubmitSingleFix = async (submissionId) => {
-    //     if (!detail) return;
-    //     const submissions = [];
-    //     (detail.items || []).forEach((item) => {
-    //         const sub = (item.submissions || []).find((s) => s.id === submissionId);
-    //         if (!sub) return;
-    //         const payload = { submission_id: sub.id, maker_remarks: makerRemarks[sub.id] ?? "" };
-    //         const media = makerMedia[sub.id];
-    //         if (media) payload.maker_media_base64 = media;
-    //         submissions.push(payload);
-    //     });
-    //     if (!submissions.length) { showToast("Could not find fix to submit.", "error"); return; }
-
-    //     if (shouldShowMakerSignatureModal(detail, submissions, false)) {
-    //         setPendingSubmitPayload({ submissions });
-    //         setIsMakerSignatureModalOpen(true);
-    //         return;
-    //     }
-
-    //     setSubmitting(true);
-    //     try {
-    //         await submitSafetyChecklist(detail.id, { submissions });
-    //         showToast("Fix submitted.", "success");
-
-    //         const res = await getSafetyChecklist(detail.id);
-    //         const data = res?.data || null;
-    //         setDetail(data);
-
-    //         const nextRemarks = {};
-    //         (data?.items || []).forEach((entry) => {
-    //             const match = (entry.submissions || []).find((s) =>
-    //                 MAKER_QUEUE_STATUSES.includes(s.status)
-    //             );
-    //             if (match) nextRemarks[match.id] = makerRemarks[match.id] ?? "";
-    //         });
-    //         setMakerRemarks(nextRemarks);
-    //         setMakerMedia((prev) => { const c = { ...prev }; delete c[submissionId]; return c; });
-    //         fetchList();
-    //     } catch (err) {
-    //         showToast(err?.response?.data?.detail || "Submit fix failed", "error");
-    //     } finally {
-    //         setSubmitting(false);
-    //     }
-    // };
 
 
 
@@ -444,6 +612,7 @@ export default function MakerDashboard() {
 
             submissions.push({
                 submission_id: sub.id,
+                answer: makerAnswers[sub.id] || "",
                 maker_remarks: makerRemarks[sub.id] ?? "",
             });
         });
@@ -453,112 +622,244 @@ export default function MakerDashboard() {
             return;
         }
 
-        if (shouldShowMakerSignatureModal(detail, submissions, false)) {
-            setPendingSubmitPayload({ submissions });
-            setIsMakerSignatureModalOpen(true);
+        if (!submissions[0]?.answer) {
+            showToast("Please answer this question before submitting.", "error");
             return;
         }
 
-        // ✅ Build FormData
-        const formData = new FormData();
-        formData.append("submissions", JSON.stringify(submissions));
-
-        // ✅ Attach file (if exists)
-        const file = makerMedia[submissionId];
-        if (file) {
-            formData.append("maker_media", file);
-        }
-
-        setSubmitting(true);
-        try {
-            await submitSafetyChecklist(detail.id, formData);
-            showToast("Fix submitted.", "success");
-
-            const res = await getSafetyChecklist(detail.id);
-            const data = res?.data || null;
-            setDetail(data);
-
-            const nextRemarks = {};
-            (data?.items || []).forEach((entry) => {
-                const match = (entry.submissions || []).find((s) =>
-                    MAKER_QUEUE_STATUSES.includes(s.status)
-                );
-                if (match) nextRemarks[match.id] = makerRemarks[match.id] ?? "";
-            });
-
-            setMakerRemarks(nextRemarks);
-
-            // ✅ remove uploaded file after submit
-            setMakerMedia((prev) => {
-                const copy = { ...prev };
-                delete copy[submissionId];
-                return copy;
-            });
-
-            fetchList();
-        } catch (err) {
-            showToast(err?.response?.data?.detail || "Submit fix failed", "error");
-        } finally {
-            setSubmitting(false);
-        }
+        // IMPORTANT:
+        // Single fix submit also needs maker signature.
+        setPendingSubmitPayload({ submissions });
+        setSignaturePurpose("submit_fix");
+        setIsMakerSignatureModalOpen(true);
     };
 
 
     const handleCloseMakerSignatureModal = () => {
         if (signatureSubmitting) return;
+
         setIsMakerSignatureModalOpen(false);
         setPendingSubmitPayload(null);
+        setPendingCreateSubmitFormData(null);
+        setSignaturePurpose(null);
+
         if (sigCanvasRef.current) sigCanvasRef.current.clear();
     };
 
     const handleSubmitWithMakerSignature = async () => {
         if (!detail || !pendingSubmitPayload) return;
+
         if (!sigCanvasRef.current || sigCanvasRef.current.isEmpty()) {
             showToast("Please provide your signature.", "error");
             return;
         }
+
         const dataUrl = sigCanvasRef.current.toDataURL("image/png");
         const base64Part = dataUrl.split(",")[1] || "";
+
         if (!base64Part) {
             showToast("Could not capture signature. Try again.", "error");
             return;
         }
+
         const binary = atob(base64Part);
         const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+
+        for (let i = 0; i < binary.length; i += 1) {
+            bytes[i] = binary.charCodeAt(i);
+        }
+
         const signatureFile = new File(
             [bytes],
-            `maker-signature-${detail.id}.png`,
+            `maker-signature-${detail.id}-${Date.now()}.png`,
             { type: "image/png" }
         );
+
         const formData = new FormData();
-        // 1. Append submissions JSON
+
         formData.append(
             "submissions",
             JSON.stringify(pendingSubmitPayload?.submissions || [])
         );
 
-        // 2. Append files separately
         (pendingSubmitPayload?.submissions || []).forEach((sub) => {
             const file = makerMedia[sub.submission_id];
+
             if (file) {
-                formData.append("maker_media", file);
+                // Preferred explicit key, backend supports this.
+                formData.append(`maker_media_${sub.submission_id}`, file);
             }
         });
+
         formData.append("maker_signature", signatureFile);
+
         setSignatureSubmitting(true);
+
         try {
             await submitSafetyChecklist(detail.id, formData);
+
             showToast("Submitted successfully", "success");
+
             setIsMakerSignatureModalOpen(false);
             setPendingSubmitPayload(null);
+            setSignaturePurpose(null);
+
             if (sigCanvasRef.current) sigCanvasRef.current.clear();
+
             backToDashboard();
             fetchList();
         } catch (err) {
-            showToast(err?.response?.data?.detail || "Signature submit failed", "error");
+            showToast(
+                err?.response?.data?.detail || "Signature submit failed",
+                "error"
+            );
         } finally {
             setSignatureSubmitting(false);
+        }
+    };
+
+    const handleCreateAndSubmitChecklist = async () => {
+        if (!selectedTemplate) {
+            showToast("Please select checklist.", "error");
+            return;
+        }
+
+        const requiredReportFields = [
+            ["make_model", "Make / Model"],
+            ["identification_no", "Identification No."],
+            ["location", "Location"],
+            ["name_of_operator", "Name of Operator"],
+        ];
+
+        const missingReportField = requiredReportFields.find(
+            ([key]) => !String(reportMeta[key] || "").trim()
+        );
+
+        if (missingReportField) {
+            showToast(`${missingReportField[1]} is required.`, "error");
+            return;
+        }
+
+        const questions = selectedTemplate?.questions || [];
+
+        if (!questions.length) {
+            showToast("Selected checklist has no questions.", "error");
+            return;
+        }
+
+        const unanswered = questions.find((q) => !createAnswers[q.id]);
+
+        if (unanswered) {
+            showToast(`Please answer: ${unanswered.text}`, "error");
+            return;
+        }
+
+        const missingRequiredPhoto = questions.find(
+            (q) => q.photo_required && !createMedia[q.id]
+        );
+
+        if (missingRequiredPhoto) {
+            showToast(`Photo is required for: ${missingRequiredPhoto.text}`, "error");
+            return;
+        }
+
+        const formData = new FormData();
+
+        formData.append("template_id", Number(selectedTemplate.id));
+        formData.append("project_id", Number(projectId));
+        formData.append("org_id", Number(orgId));
+        formData.append("title", selectedTemplate.title || "Safety Checklist");
+
+        formData.append(
+            "report_meta",
+            JSON.stringify({
+                make_model: reportMeta.make_model || "",
+                identification_no: reportMeta.identification_no || "",
+                location: reportMeta.location || "",
+                name_of_operator: reportMeta.name_of_operator || "",
+            })
+        );
+
+        formData.append(
+            "answers",
+            JSON.stringify(
+                questions.map((q) => ({
+                    template_question_id: q.id,
+                    answer: createAnswers[q.id],
+                    maker_remarks: createRemarks[q.id] || "",
+                }))
+            )
+        );
+
+        questions.forEach((q) => {
+            const file = createMedia[q.id];
+            if (file) {
+                formData.append(`maker_media_${q.id}`, file);
+            }
+        });
+
+        setSignaturePurpose("create");
+        setPendingCreateSubmitFormData(formData);
+        setIsMakerSignatureModalOpen(true);
+
+    };
+
+    const handleCreateSubmitWithMakerSignature = async () => {
+        if (!pendingCreateSubmitFormData) return;
+
+        if (!sigCanvasRef.current || sigCanvasRef.current.isEmpty()) {
+            showToast("Please provide your signature.", "error");
+            return;
+        }
+
+        const dataUrl = sigCanvasRef.current.toDataURL("image/png");
+        const base64Part = dataUrl.split(",")[1] || "";
+
+        const binary = atob(base64Part);
+        const bytes = new Uint8Array(binary.length);
+
+        for (let i = 0; i < binary.length; i += 1) {
+            bytes[i] = binary.charCodeAt(i);
+        }
+
+        const signatureFile = new File(
+            [bytes],
+            `maker-create-signature-${Date.now()}.png`,
+            { type: "image/png" }
+        );
+
+        pendingCreateSubmitFormData.append("maker_signature", signatureFile);
+
+        setSignatureSubmitting(true);
+
+        try {
+            await createAndSubmitSafetyChecklist(pendingCreateSubmitFormData);
+
+            showToast("Checklist submitted to safety officers.", "success");
+
+            setIsMakerSignatureModalOpen(false);
+            setPendingCreateSubmitFormData(null);
+            setSignaturePurpose(null);
+
+            if (sigCanvasRef.current) sigCanvasRef.current.clear();
+
+            backFromCreate();
+            fetchList();
+        } catch (err) {
+            showToast(
+                err?.response?.data?.detail || "Failed to submit checklist.",
+                "error"
+            );
+        } finally {
+            setSignatureSubmitting(false);
+        }
+    };
+
+    const handleMakerSignatureSubmit = async () => {
+        if (signaturePurpose === "create") {
+            await handleCreateSubmitWithMakerSignature();
+        } else {
+            await handleSubmitWithMakerSignature();
         }
     };
 
@@ -581,6 +882,252 @@ export default function MakerDashboard() {
 
                 {!loading && !error && (
                     <>
+
+                        {/* ═══ VIEW: CREATE CHECKLIST ═══ */}
+                        {view === "create" && (
+                            <section>
+                                <button
+                                    type="button"
+                                    onClick={backFromCreate}
+                                    className="mb-4 inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                >
+                                    <ArrowLeft className="h-4 w-4" />
+                                    Back to Dashboard
+                                </button>
+
+                                <div className="mb-6 rounded-xl border bg-card p-5 shadow-sm">
+                                    <div className="flex items-center gap-3">
+                                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-100">
+                                            <ClipboardList className="h-5 w-5 text-orange-500" />
+                                        </div>
+                                        <div>
+                                            <h1 className="text-lg font-bold text-foreground sm:text-xl">
+                                                Create Safety Checklist
+                                            </h1>
+                                            <p className="text-sm text-muted-foreground">
+                                                Select a configured checklist, answer questions, upload photos, and
+                                                submit to safety officers.
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="mb-6 rounded-xl border bg-card p-5 shadow-sm">
+                                    <label className="mb-1.5 block text-sm font-medium text-foreground">
+                                        Checklist
+                                    </label>
+
+                                    <select
+                                        value={selectedTemplateId}
+                                        onChange={(e) => setSelectedTemplateId(e.target.value)}
+                                        disabled={templatesLoading}
+                                        className="h-11 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                                    >
+                                        <option value="">
+                                            {templatesLoading ? "Loading checklists..." : "Select checklist"}
+                                        </option>
+
+                                        {templates.map((tpl) => (
+                                            <option key={tpl.id} value={tpl.id}>
+                                                {tpl.title} {tpl.template_code ? `(${tpl.template_code})` : ""}
+                                            </option>
+                                        ))}
+                                    </select>
+
+                                    {!templatesLoading && templates.length === 0 && (
+                                        <p className="mt-2 text-xs text-red-500">
+                                            No active Safety Checklist formats found for this project.
+                                        </p>
+                                    )}
+                                </div>
+
+                                {templateLoading && (
+                                    <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">
+                                        Loading questions...
+                                    </div>
+                                )}
+
+                                {!templateLoading && selectedTemplate && (
+                                    <>
+                                        <div className="mb-4 rounded-xl border bg-card p-5 shadow-sm">
+                                            <h2 className="text-base font-bold text-foreground">
+                                                {selectedTemplate.title}
+                                            </h2>
+                                            <p className="mt-1 text-xs text-muted-foreground">
+                                                {(selectedTemplate.questions || []).length} question(s)
+                                            </p>
+                                        </div>
+
+                                        <div className="mb-4 rounded-xl border bg-card p-5 shadow-sm">
+                                            <h3 className="mb-4 text-sm font-semibold text-foreground">
+                                                Inspection Details
+                                            </h3>
+
+                                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                                <div>
+                                                    <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                                                        Make / Model
+                                                    </label>
+                                                    <input
+                                                        type="text"
+                                                        value={reportMeta.make_model}
+                                                        onChange={(e) =>
+                                                            setReportMeta((prev) => ({
+                                                                ...prev,
+                                                                make_model: e.target.value,
+                                                            }))
+                                                        }
+                                                        className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                                                        placeholder="Enter make / model"
+                                                    />
+                                                </div>
+
+                                                <div>
+                                                    <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                                                        Identification No.
+                                                    </label>
+                                                    <input
+                                                        type="text"
+                                                        value={reportMeta.identification_no}
+                                                        onChange={(e) =>
+                                                            setReportMeta((prev) => ({
+                                                                ...prev,
+                                                                identification_no: e.target.value,
+                                                            }))
+                                                        }
+                                                        className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                                                        placeholder="Enter identification no."
+                                                    />
+                                                </div>
+
+                                                <div>
+                                                    <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                                                        Location
+                                                    </label>
+                                                    <input
+                                                        type="text"
+                                                        value={reportMeta.location}
+                                                        onChange={(e) =>
+                                                            setReportMeta((prev) => ({
+                                                                ...prev,
+                                                                location: e.target.value,
+                                                            }))
+                                                        }
+                                                        className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                                                        placeholder="Enter location"
+                                                    />
+                                                </div>
+
+                                                <div>
+                                                    <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                                                        Name of Operator
+                                                    </label>
+                                                    <input
+                                                        type="text"
+                                                        value={reportMeta.name_of_operator}
+                                                        onChange={(e) =>
+                                                            setReportMeta((prev) => ({
+                                                                ...prev,
+                                                                name_of_operator: e.target.value,
+                                                            }))
+                                                        }
+                                                        className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                                                        placeholder="Enter operator name"
+                                                    />
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-4">
+                                            {(selectedTemplate.questions || []).map((q, idx) => (
+                                                <div
+                                                    key={q.id}
+                                                    className="rounded-xl border bg-card p-5 shadow-sm transition-shadow hover:shadow-md"
+                                                >
+                                                    <div className="mb-4 flex items-start gap-3">
+                                                        <QuestionBadge number={idx + 1} />
+                                                        <div>
+                                                            <p className="pt-1 text-sm font-semibold text-foreground sm:text-base">
+                                                                {q.text}
+                                                            </p>
+
+                                                            {q.description && (
+                                                                <p className="mt-1 text-xs text-muted-foreground">
+                                                                    {q.description}
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="space-y-3">
+                                                        <TemplateOptionButtons
+                                                            options={q.options}
+                                                            value={createAnswers[q.id]}
+                                                            onChange={(value) =>
+                                                                setCreateAnswers((prev) => ({
+                                                                    ...prev,
+                                                                    [q.id]: value,
+                                                                }))
+                                                            }
+                                                        />
+
+                                                        <div>
+                                                            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                                                                Remark / Comment
+                                                            </label>
+                                                            <textarea
+                                                                rows={2}
+                                                                value={createRemarks[q.id] || ""}
+                                                                onChange={(e) =>
+                                                                    setCreateRemarks((prev) => ({
+                                                                        ...prev,
+                                                                        [q.id]: e.target.value,
+                                                                    }))
+                                                                }
+                                                                className="w-full rounded-lg border border-border bg-muted/30 p-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
+                                                                placeholder="Write comment..."
+                                                            />
+                                                        </div>
+
+                                                        <PhotoUploadArea
+                                                            id={`create-maker-${q.id}`}
+                                                            previewBase64={createMedia[q.id]}
+                                                            label={
+                                                                q.photo_required
+                                                                    ? "Upload photo (required)"
+                                                                    : "Upload photo (optional)"
+                                                            }
+                                                            onFileChange={(e) => {
+                                                                const file = e.target.files?.[0];
+                                                                if (!file) return;
+
+                                                                setCreateMedia((prev) => ({
+                                                                    ...prev,
+                                                                    [q.id]: file,
+                                                                }));
+                                                            }}
+                                                        />
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+
+                                        <div className="mt-6">
+                                            <button
+                                                type="button"
+                                                onClick={handleCreateAndSubmitChecklist}
+                                                disabled={submitting}
+                                                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-orange-600 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-orange-200 transition-all hover:shadow-xl hover:shadow-orange-300 disabled:opacity-60"
+                                            >
+                                                <Send className="h-4 w-4" />
+                                                {submitting ? "Submitting..." : "Submit Checklist"}
+                                            </button>
+                                        </div>
+                                    </>
+                                )}
+                            </section>
+                        )}
+
                         {/* ═══ VIEW: MAKER FIX ═══ */}
                         {view === "maker_fix" && detail && (
                             <section>
@@ -600,73 +1147,128 @@ export default function MakerDashboard() {
                                     <p className="py-8 text-center text-sm text-muted-foreground">No items pending for you right now.</p>
                                 ) : (
                                     <div className="space-y-4">
-                                        {makerEditableItems.map(({ item, sub }, idx) => (
-                                            <div key={item.id} className="rounded-xl border bg-card p-5 shadow-sm transition-shadow hover:shadow-md">
-                                                <div className="mb-4 flex items-start gap-3">
-                                                    <QuestionBadge number={idx + 1} />
-                                                    <p className="pt-1 text-sm font-semibold text-foreground sm:text-base">{item.title}</p>
-                                                </div>
+                                        {makerFixItems.map(({ item, sub, editable, highlighted }, idx) => {
+                                            const checkerComment =
+                                                sub.latest_checker_reject_remarks ||
+                                                sub.latest_checker_remarks ||
+                                                sub.checker_remarks ||
+                                                "";
 
-                                                <div className="space-y-3">
-                                                    {sub.supervisor_remarks && (
-                                                        <RemarksBubble label="Supervisor" text={sub.supervisor_remarks} />
-                                                    )}
-                                                    {sub.checker_remarks && (
-                                                        <RemarksBubble label="Checker" text={sub.checker_remarks} />
+                                            const checkerPhoto =
+                                                sub.latest_checker_reject_photo_url ||
+                                                sub.latest_checker_photo_url ||
+                                                "";
+
+                                            return (
+                                                <div
+                                                    key={item.id}
+                                                    className={`rounded-xl border p-5 shadow-sm transition-shadow hover:shadow-md ${highlighted
+                                                        ? "border-red-300 bg-red-50"
+                                                        : "bg-card border-border opacity-75"
+                                                        }`}
+                                                >
+
+                                                    {highlighted ? (
+                                                        <span className="inline-flex rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700">
+                                                            Rework Required
+                                                        </span>
+                                                    ) : (
+                                                        <span className="inline-flex rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">
+                                                            No Rework
+                                                        </span>
                                                     )}
 
-                                                    {sub.has_photo && sub.photo_url && (
-                                                        <PhotoViewButton url={sub.photo_url} label="View Review Photo" />
-                                                    )}
+                                                    <div className="mb-4 flex items-start gap-3">
+                                                        <QuestionBadge number={idx + 1} />
+                                                        <p className="pt-1 text-sm font-semibold text-foreground sm:text-base">{item.title}</p>
+                                                    </div>
 
-                                                    <div>
-                                                        <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                                                            Remarks (what was fixed / checked)
-                                                        </label>
-                                                        <textarea
-                                                            className="w-full rounded-lg border border-border bg-muted/30 p-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
-                                                            placeholder="Describe what was fixed or checked…"
-                                                            value={makerRemarks[sub.id] ?? ""}
-                                                            onChange={(e) =>
-                                                                setMakerRemarks((prev) => ({ ...prev, [sub.id]: e.target.value }))
-                                                            }
-                                                            rows={2}
+                                                    <div className="space-y-3">
+                                                        {sub.supervisor_remarks && (
+                                                            <RemarksBubble label="Supervisor" text={sub.supervisor_remarks} />
+                                                        )}
+                                                        {checkerPhoto && (
+                                                            <PhotoViewButton
+                                                                url={checkerPhoto}
+                                                                label="View Checker Photo"
+                                                            />
+                                                        )}
+
+                                                        <TemplateOptionButtons
+                                                            options={item.options}
+                                                            value={makerAnswers[sub.id]}
+                                                            onChange={(value) => {
+                                                                if (!editable) return;
+
+                                                                setMakerAnswers((prev) => ({
+                                                                    ...prev,
+                                                                    [sub.id]: value,
+                                                                }));
+                                                            }}
                                                         />
-                                                    </div>
 
-                                                    <PhotoUploadArea
-                                                        id={`maker-fix-${sub.id}`}
-                                                        previewBase64={makerMedia[sub.id]}
-                                                        label={
-                                                            item.photo_required
-                                                                ? "Upload photo (required)"
-                                                                : "Upload photo (optional)"
-                                                        }
-                                                        onFileChange={async (e) => {
-                                                            const file = e.target.files?.[0];
-                                                            if (!file) return;
-                                                            try {
-                                                                // const base64 = await fileToBase64(file);
-                                                                // setMakerMedia((prev) => ({ ...prev, [sub.id]: base64 }));
-                                                                setMakerMedia((prev) => ({ ...prev, [sub.id]: file }));
-                                                            } catch {
-                                                                showToast("Failed to read image file", "error");
-                                                            }
-                                                        }}
-                                                    />
+                                                        {checkerComment && (
+                                                            <RemarksBubble
+                                                                label="Checker Comment"
+                                                                text={checkerComment}
+                                                            />
+                                                        )}
 
-                                                    <div className="flex justify-end pt-1">
-                                                        <button type="button"
-                                                            onClick={() => handleSubmitSingleFix(sub.id)}
-                                                            disabled={submitting}
-                                                            className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-primary to-primary/90 px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition-all hover:shadow-md disabled:opacity-60">
-                                                            <Send className="h-3.5 w-3.5" />
-                                                            Submit Fix
-                                                        </button>
+                                                        <div>
+                                                            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                                                                Remarks (what was fixed / checked)
+                                                            </label>
+                                                            <textarea
+                                                                disabled={!editable}
+                                                                className={`w-full rounded-lg border border-border bg-muted/30 p-3 text-sm ${!editable ? "cursor-not-allowed opacity-60" : ""
+                                                                    }`}
+                                                                value={makerRemarks[sub.id] ?? ""}
+                                                                onChange={(e) => {
+                                                                    if (!editable) return;
+
+                                                                    setMakerRemarks((prev) => ({
+                                                                        ...prev,
+                                                                        [sub.id]: e.target.value,
+                                                                    }));
+                                                                }}
+                                                                rows={2}
+                                                            />
+                                                        </div>
+
+                                                        {editable && (
+                                                            <PhotoUploadArea
+                                                                id={`maker-fix-${sub.id}`}
+                                                                previewBase64={makerMedia[sub.id]}
+                                                                label={
+                                                                    item.photo_required
+                                                                        ? "Upload rework photo (required)"
+                                                                        : "Upload rework photo (optional)"
+                                                                }
+                                                                onFileChange={(e) => {
+                                                                    const file = e.target.files?.[0];
+                                                                    if (!file) return;
+
+                                                                    setMakerMedia((prev) => ({
+                                                                        ...prev,
+                                                                        [sub.id]: file,
+                                                                    }));
+                                                                }}
+                                                            />
+                                                        )}
+
+                                                        <div className="flex justify-end pt-1">
+                                                            <button type="button"
+                                                                onClick={() => handleSubmitSingleFix(sub.id)}
+                                                                disabled={submitting}
+                                                                className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-primary to-primary/90 px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition-all hover:shadow-md disabled:opacity-60">
+                                                                <Send className="h-3.5 w-3.5" />
+                                                                Submit Fix
+                                                            </button>
+                                                        </div>
                                                     </div>
                                                 </div>
-                                            </div>
-                                        ))}
+                                            )
+                                        })}
                                     </div>
                                 )}
 
@@ -686,14 +1288,29 @@ export default function MakerDashboard() {
                         {view === "dashboard" && (
                             <section>
                                 {/* Header */}
-                                <div className="mb-6 flex flex-wrap items-center gap-3">
-                                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-100">
-                                        <Wrench className="h-5 w-5 text-orange-500" />
+                                <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+                                    <div className="flex items-center gap-3">
+                                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-100">
+                                            <Wrench className="h-5 w-5 text-orange-500" />
+                                        </div>
+                                        <div>
+                                            <h1 className="text-xl font-bold text-foreground sm:text-2xl">
+                                                Maker Dashboard
+                                            </h1>
+                                            <p className="text-sm text-muted-foreground">
+                                                Create safety checklist and fix rejected inspection items
+                                            </p>
+                                        </div>
                                     </div>
-                                    <div>
-                                        <h1 className="text-xl font-bold text-foreground sm:text-2xl">Maker Dashboard</h1>
-                                        <p className="text-sm text-muted-foreground">Fix failed inspection items</p>
-                                    </div>
+
+                                    <button
+                                        type="button"
+                                        onClick={openCreateChecklist}
+                                        className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:shadow-md"
+                                    >
+                                        <Plus className="h-4 w-4" />
+                                        Create Checklist
+                                    </button>
                                 </div>
 
                                 {/* Counter cards */}
@@ -793,9 +1410,13 @@ export default function MakerDashboard() {
                                                             {totalQuestionsLabel(item) ? ` · ${totalQuestionsLabel(item)}` : ""}
                                                         </p>
                                                     </div>
-                                                    <span className="rounded-full border border-green-200 bg-green-50 px-3 py-0.5 text-xs font-medium text-green-600">
-                                                        Completed
-                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setHistoryChecklist(item)}
+                                                        className="rounded-lg border border-green-200 bg-green-50 px-3 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-100"
+                                                    >
+                                                        View History
+                                                    </button>
                                                 </div>
                                             ))
                                         )}
@@ -805,6 +1426,14 @@ export default function MakerDashboard() {
                         )}
                     </>
                 )}
+
+                <SafetyChecklistHistoryModal
+                    open={!!historyChecklist}
+                    checklistId={historyChecklist?.id}
+                    title={historyChecklist?.name}
+                    onClose={() => setHistoryChecklist(null)}
+                />
+
                 {isMakerSignatureModalOpen && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
                         <div className="w-full max-w-2xl rounded-xl bg-white p-5 shadow-xl">
@@ -844,11 +1473,15 @@ export default function MakerDashboard() {
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={handleSubmitWithMakerSignature}
+                                    onClick={handleMakerSignatureSubmit}
                                     disabled={signatureSubmitting}
                                     className="rounded-lg bg-gradient-to-r from-orange-400 to-orange-500 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
                                 >
-                                    {signatureSubmitting ? "Submitting..." : "Submit signature"}
+                                    {signatureSubmitting
+                                        ? "Submitting..."
+                                        : signaturePurpose === "create"
+                                            ? "Submit Checklist"
+                                            : "Submit Fix"}
                                 </button>
                             </div>
                         </div>
