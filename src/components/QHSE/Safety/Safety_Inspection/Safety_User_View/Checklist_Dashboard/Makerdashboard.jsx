@@ -7,8 +7,8 @@ import {
     CircleAlert,
     ArrowLeft,
     Eye,
-    Check,
     Upload,
+    Download,
     X as XIcon,
     Plus,
     ClipboardList,
@@ -25,11 +25,14 @@ import {
     resolveOrgId,
     submitSafetyChecklist,
     createAndSubmitSafetyChecklist,
+    listContractorNamesByOrg,
+    downloadSafetyReport
 } from "../../../../../../api";
 import { showToast } from "../../../../../../utils/toast";
 import { getCurrentUserId } from "../../../../../../utils/UserUtils";
 
 import SafetyChecklistHistoryModal from "../../SafetyChecklistHistoryModal";
+import SafetyChecklistReadonlyModal from "../../SafetyChecklistReadonlyModal";
 
 const MAKER_QUEUE_STATUSES = [
     "Pending for Maker",
@@ -79,15 +82,162 @@ const QuestionBadge = ({ number }) => (
     </span>
 );
 
+const decodeJwtPayload = (token) => {
+    try {
+        if (!token || typeof token !== "string") return null;
 
-const resolveMediaUrl = (path) => {
+        const parts = token.split(".");
+        if (parts.length !== 3) return null;
+
+        const base64Url = parts[1];
+        const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
+
+        const json = decodeURIComponent(
+            atob(base64)
+                .split("")
+                .map((c) => `%${`00${c.charCodeAt(0).toString(16)}`.slice(-2)}`)
+                .join("")
+        );
+
+        return JSON.parse(json);
+    } catch {
+        return null;
+    }
+};
+
+const getCurrentUserProfile = () => {
+    let fallbackProfile = null;
+
+    // 1. First try known user object keys
+    const objectKeys = [
+        "USER_DATA",
+        "user",
+        "currentUser",
+        "userData",
+        "authUser",
+    ];
+
+    for (const key of objectKeys) {
+        try {
+            const raw = localStorage.getItem(key);
+
+            if (!raw || raw === "undefined" || raw === "null") continue;
+
+            const parsed = JSON.parse(raw);
+
+            if (parsed?.user_type) {
+                return parsed;
+            }
+
+            if (!fallbackProfile && (parsed?.user_id || parsed?.id)) {
+                fallbackProfile = parsed;
+            }
+        } catch {
+            // ignore and continue
+        }
+    }
+
+    // 2. Try known token keys
+    const tokenKeys = [
+        "ACCESS_TOKEN",
+        "access",
+        "access_token",
+        "accessToken",
+        "token",
+        "authToken",
+    ];
+
+    for (const key of tokenKeys) {
+        const token = localStorage.getItem(key);
+        const decoded = decodeJwtPayload(token);
+
+        if (decoded?.user_type || decoded?.user_id) {
+            return fallbackProfile ? { ...fallbackProfile, ...decoded } : decoded;
+        }
+    }
+
+    // 3. Last fallback: scan localStorage for any JWT that contains user_type
+    for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        const value = localStorage.getItem(key);
+
+        const decoded = decodeJwtPayload(value);
+
+        if (decoded?.user_type || decoded?.user_id) {
+            return fallbackProfile ? { ...fallbackProfile, ...decoded } : decoded;
+        }
+    }
+
+    return fallbackProfile || {};
+};
+
+export const autoResizeTextarea = (el) => {
+    if (!el) return;
+
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+};
+
+const resolveMakerContext = () => {
+    const profile = getCurrentUserProfile() || {};
+
+    const accesses = Array.isArray(profile?.accesses) ? profile.accesses : [];
+
+    const activeAccess =
+        accesses.find((a) => a?.active && a?.project_id) ||
+        accesses.find((a) => a?.project_id) ||
+        null;
+
+    const resolvedProjectId = String(
+        resolveActiveProjectId?.() ||
+        localStorage.getItem("ACTIVE_PROJECT_ID") ||
+        localStorage.getItem("active_project_id") ||
+        localStorage.getItem("PROJECT_ID") ||
+        localStorage.getItem("project_id") ||
+        activeAccess?.project_id ||
+        profile?.project_id ||
+        ""
+    ).trim();
+
+    const resolvedOrgId = String(
+        resolveOrgId?.() ||
+        localStorage.getItem("ORG_ID") ||
+        localStorage.getItem("org_id") ||
+        localStorage.getItem("organization_id") ||
+        profile?.org ||
+        profile?.org_id ||
+        profile?.organization_id ||
+        profile?.organization?.id ||
+        ""
+    ).trim();
+
+    // Keep storage ready so existing api helpers also work.
+    if (resolvedProjectId) {
+        localStorage.setItem("ACTIVE_PROJECT_ID", resolvedProjectId);
+        localStorage.setItem("PROJECT_ID", resolvedProjectId);
+    }
+
+    if (resolvedOrgId) {
+        localStorage.setItem("ORG_ID", resolvedOrgId);
+        localStorage.setItem("org_id", resolvedOrgId);
+    }
+
+    return {
+        projectId: resolvedProjectId,
+        orgId: resolvedOrgId,
+        profile,
+    };
+};
+
+
+export const resolveMediaUrl = (path) => {
     if (!path) return null;
     if (path.startsWith("http://") || path.startsWith("https://")) return path;
 
     const base =
         window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost"
             ? "http://127.0.0.1:8001"
-            : "https://konstruct.world/checklist";
+            : "https://konstruct.world/checklists";
 
     const clean = path.startsWith("/") ? path : `/${path}`;
     return `${base}${clean}`;
@@ -114,12 +264,26 @@ const PhotoViewButton = ({ url, label = "View Photo" }) => {
 
 
 
-const PhotoUploadArea = ({ id, previewBase64, onFileChange, label = "Attach photo" }) => {
+const PhotoUploadArea = ({
+    id,
+    previewBase64,
+    onFileChange,
+    onRemove,
+    label = "Attach photo",
+}) => {
+    const inputRef = useRef(null);
     const previewUrl = previewBase64
         ? typeof previewBase64 === "string"
             ? resolveMediaUrl(previewBase64)
             : URL.createObjectURL(previewBase64)
         : null;
+
+    const handleRemove = () => {
+        if (inputRef.current) {
+            inputRef.current.value = "";
+        }
+        onRemove?.();
+    };
 
     return (
         <div className="mt-3">
@@ -132,9 +296,14 @@ const PhotoUploadArea = ({ id, previewBase64, onFileChange, label = "Attach phot
                         alt="Preview"
                         className="h-20 w-20 rounded-lg border border-border object-cover shadow-sm"
                     />
-                    <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-green-500 text-white shadow">
-                        <Check className="h-3 w-3" />
-                    </span>
+                    <button
+                        type="button"
+                        onClick={handleRemove}
+                        className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-white shadow transition-colors hover:bg-red-600"
+                        aria-label="Remove uploaded photo"
+                    >
+                        <XIcon className="h-3 w-3" />
+                    </button>
                 </div>
             ) : (
                 <label
@@ -147,6 +316,7 @@ const PhotoUploadArea = ({ id, previewBase64, onFileChange, label = "Attach phot
             )}
 
             <input
+                ref={inputRef}
                 id={`photo-upload-${id}`}
                 type="file"
                 accept="image/*"
@@ -174,6 +344,27 @@ const TemplateOptionButtons = ({ options = [], value, onChange }) => {
                 if (!label) return null;
 
                 const active = value === label;
+                const normalizedLabel = String(label).trim().toLowerCase();
+                const toneClasses =
+                    normalizedLabel === "yes"
+                        ? {
+                            active: "border-green-500 bg-green-500 text-white shadow-sm",
+                            idle: "border-green-200 bg-green-50 text-green-700 hover:bg-green-100",
+                        }
+                        : normalizedLabel === "no"
+                            ? {
+                                active: "border-red-500 bg-red-500 text-white shadow-sm",
+                                idle: "border-red-200 bg-red-50 text-red-700 hover:bg-red-100",
+                            }
+                            : normalizedLabel === "n/a" || normalizedLabel === "na"
+                                ? {
+                                    active: "border-yellow-500 bg-yellow-500 text-white shadow-sm",
+                                    idle: "border-yellow-200 bg-yellow-50 text-yellow-700 hover:bg-yellow-100",
+                                }
+                                : {
+                                    active: "border-orange-500 bg-orange-500 text-white shadow-sm",
+                                    idle: "border-gray-200 bg-white text-gray-700 hover:bg-orange-50",
+                                };
 
                 return (
                     <button
@@ -181,8 +372,8 @@ const TemplateOptionButtons = ({ options = [], value, onChange }) => {
                         type="button"
                         onClick={() => onChange(label)}
                         className={`rounded-lg border px-4 py-2 text-sm font-semibold transition ${active
-                            ? "border-orange-500 bg-orange-500 text-white shadow-sm"
-                            : "border-gray-200 bg-white text-gray-700 hover:bg-orange-50"
+                            ? toneClasses.active
+                            : toneClasses.idle
                             }`}
                     >
                         {label}
@@ -200,6 +391,464 @@ const RemarksBubble = ({ label, text }) => (
         <span className="font-semibold">{label}:</span> {text}
     </div>
 );
+
+
+// FILTER HELPERS
+
+const ChecklistFilters = ({
+    filters,
+    setFilters,
+    contractorOptions,
+    typeOptions,
+}) => {
+    const updateFilter = (key, value) => {
+        setFilters((prev) => ({
+            ...prev,
+            [key]: value,
+        }));
+    };
+
+    const clearFilters = () => {
+        setFilters({
+            fromDate: "",
+            toDate: "",
+            contractor: "all",
+            status: "all",
+            type: "all",
+        });
+    };
+
+    return (
+        <div className="mb-6 rounded-xl border bg-card p-4 shadow-sm">
+            <div className="mb-3 flex items-center justify-between gap-3">
+                <h3 className="text-sm font-semibold text-foreground">
+                    Filters
+                </h3>
+
+                <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="rounded-lg border px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted"
+                >
+                    Clear
+                </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div>
+                    <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                        From Date
+                    </label>
+                    <input
+                        type="date"
+                        value={filters.fromDate}
+                        onChange={(e) => updateFilter("fromDate", e.target.value)}
+                        className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                    />
+                </div>
+
+                <div>
+                    <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                        To Date
+                    </label>
+                    <input
+                        type="date"
+                        value={filters.toDate}
+                        onChange={(e) => updateFilter("toDate", e.target.value)}
+                        className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                    />
+                </div>
+
+                <div>
+                    <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                        Contractor
+                    </label>
+                    <select
+                        value={filters.contractor}
+                        onChange={(e) => updateFilter("contractor", e.target.value)}
+                        className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                    >
+                        <option value="all">All Contractors</option>
+                        {contractorOptions.map((name) => (
+                            <option key={name} value={name}>
+                                {name}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+
+                <div>
+                    <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                        Status
+                    </label>
+                    <select
+                        value={filters.status}
+                        onChange={(e) => updateFilter("status", e.target.value)}
+                        className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                    >
+                        <option value="all">All</option>
+                        <option value="rejected">Rejected</option>
+                        <option value="approved">Approved</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                        Type
+                    </label>
+                    <select
+                        value={filters.type}
+                        onChange={(e) => updateFilter("type", e.target.value)}
+                        className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                    >
+                        <option value="all">All Types</option>
+                        {typeOptions.map((title) => (
+                            <option key={title} value={title}>
+                                {title}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+const normalizeFilterValue = (value) =>
+    String(value || "").trim().toLowerCase();
+
+const getChecklistCreatedDate = (item) =>
+    item?.created_at ? String(item.created_at).slice(0, 10) : "";
+
+const getChecklistContractor = (item) =>
+    String(
+        item?.contractor_name ||
+        item?.name_of_contractor ||
+        item?.safety_report_meta?.name_of_contractor ||
+        ""
+    ).trim();
+
+const getChecklistType = (item) =>
+    String(item?.template_title || item?.name || "").trim();
+
+const isApprovedChecklist = (item) =>
+    String(item?.status || "").toLowerCase() === "completed" ||
+    String(item?.review_state?.closed_reason || "").toLowerCase() === "approved";
+
+const isRejectedChecklist = (item) =>
+    String(item?.status || "").toLowerCase() === "closed_rejected" ||
+    Number(item?.maker_rejected_points || 0) > 0;
+
+const applyChecklistFilters = (list, filters) => {
+    return (list || []).filter((item) => {
+        const createdDate = getChecklistCreatedDate(item);
+
+        if (filters.fromDate && (!createdDate || createdDate < filters.fromDate)) {
+            return false;
+        }
+
+        if (filters.toDate && (!createdDate || createdDate > filters.toDate)) {
+            return false;
+        }
+
+        if (
+            filters.contractor !== "all" &&
+            normalizeFilterValue(getChecklistContractor(item)) !==
+            normalizeFilterValue(filters.contractor)
+        ) {
+            return false;
+        }
+
+        if (
+            filters.type !== "all" &&
+            normalizeFilterValue(getChecklistType(item)) !==
+            normalizeFilterValue(filters.type)
+        ) {
+            return false;
+        }
+
+        if (filters.status === "approved" && !isApprovedChecklist(item)) {
+            return false;
+        }
+
+        if (filters.status === "rejected" && !isRejectedChecklist(item)) {
+            return false;
+        }
+
+        return true;
+    });
+};
+
+
+const ReportHeaderInfoCard = ({ detail }) => {
+    const meta =
+        detail?.report_header_meta ||
+        detail?.safety_report_meta ||
+        detail?.report_meta ||
+        {};
+
+    const rows = [
+        ["Format No.", meta.format_no],
+        ["Revision No.", meta.revision_no],
+        ["Issued Date", meta.issued_date],
+        ["Revision Date", meta.revision_date],
+        ["Project", meta.project],
+        ["Inspection Report No.", meta.inspection_report_no],
+        ["Name of Contractor", meta.name_of_contractor],
+        ["Date of Inspection", meta.date_of_inspection],
+        ["Make / Model", meta.make_model],
+        ["Identification No.", meta.identification_no],
+        ["Location", meta.location],
+        ["Name of Operator", meta.name_of_operator],
+    ];
+
+    return (
+        <div className="mb-6 rounded-xl border bg-card p-5 shadow-sm">
+            <h2 className="mb-4 text-sm font-bold text-foreground">
+                Checklist Details
+            </h2>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {rows.map(([label, value]) => (
+                    <div
+                        key={label}
+                        className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2"
+                    >
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                            {label}
+                        </p>
+                        <p className="mt-1 break-words text-sm font-semibold text-foreground">
+                            {String(value || "").trim() || "—"}
+                        </p>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+};
+
+
+const formatTodayDDMMYYYY = () => {
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, "0");
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const yyyy = now.getFullYear();
+
+    return `${dd}-${mm}-${yyyy}`;
+};
+
+const ReadOnlyHeaderField = ({ label, value }) => (
+    <div className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
+        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            {label}
+        </p>
+        <p className="mt-1 break-words text-sm font-semibold text-foreground">
+            {String(value || "").trim() || "—"}
+        </p>
+    </div>
+);
+
+const EditableHeaderInput = ({ label, value, onChange, placeholder }) => (
+    <div>
+        <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            {label}
+        </label>
+        <input
+            type="text"
+            value={value || ""}
+            onChange={(e) => onChange(e.target.value)}
+            className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+            placeholder={placeholder}
+        />
+    </div>
+);
+
+const ReportHeaderCreateCard = ({
+    selectedTemplate,
+    reportMeta,
+    setReportMeta,
+    projectId,
+    currentUserProfile,
+    isInternalMaker,
+    contractors,
+    contractorsLoading,
+}) => {
+    const templateMeta = selectedTemplate?.report_header_meta || {};
+
+    const reportPrefix = String(
+        templateMeta.inspection_report_prefix ||
+        templateMeta.inspection_report_no ||
+        ""
+    )
+        .trim()
+        .replace(/-$/, "");
+
+    const externalContractorName =
+        currentUserProfile?.contractor_name ||
+        templateMeta.name_of_contractor ||
+        "";
+
+    return (
+        <div className="mb-4 rounded-xl border bg-card p-5 shadow-sm">
+            <div className="mb-4">
+                <h3 className="text-sm font-semibold text-foreground">
+                    Inspection Details
+                </h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                    Report header details. Only input fields are editable.
+                </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <ReadOnlyHeaderField
+                    label="Format No."
+                    value={templateMeta.format_no}
+                />
+
+                <ReadOnlyHeaderField
+                    label="Revision No."
+                    value={templateMeta.revision_no || "R01"}
+                />
+
+                <ReadOnlyHeaderField
+                    label="Issued Date"
+                    value={templateMeta.issued_date}
+                />
+
+                <ReadOnlyHeaderField
+                    label="Revision Date"
+                    value={templateMeta.revision_date}
+                />
+
+                <ReadOnlyHeaderField
+                    label="Project"
+                    value={templateMeta.project || (projectId ? `Project ${projectId}` : "")}
+                />
+
+                <ReadOnlyHeaderField
+                    label="Inspection Report No."
+                    value={
+                        reportPrefix
+                            ? `${reportPrefix}-Auto`
+                            : "Auto-generated on submit"
+                    }
+                />
+
+                <ReadOnlyHeaderField
+                    label="Date of Inspection"
+                    value={formatTodayDDMMYYYY()}
+                />
+
+                {isInternalMaker ? (
+                    <div>
+                        <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                            Name of Contractor
+                        </label>
+
+                        <select
+                            value={reportMeta.name_of_contractor}
+                            onChange={(e) =>
+                                setReportMeta((prev) => ({
+                                    ...prev,
+                                    name_of_contractor: e.target.value,
+                                }))
+                            }
+                            disabled={contractorsLoading}
+                            className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                        >
+                            <option value="">
+                                {contractorsLoading
+                                    ? "Loading contractors..."
+                                    : "Use organization name"}
+                            </option>
+
+                            {contractors.map((contractor) => {
+                                const name =
+                                    typeof contractor === "string"
+                                        ? contractor
+                                        : contractor?.name || contractor?.contractor_name || "";
+
+                                if (!name) return null;
+
+                                return (
+                                    <option key={name} value={name}>
+                                        {name}
+                                    </option>
+                                );
+                            })}
+                        </select>
+
+                        {!contractorsLoading && contractors.length === 0 && (
+                            <p className="mt-1 text-xs text-red-500">
+                                No contractor found in this project.
+                            </p>
+                        )}
+                    </div>
+                ) : (
+                    <ReadOnlyHeaderField
+                        label="Name of Contractor"
+                        value={externalContractorName}
+                    />
+                )}
+
+                <EditableHeaderInput
+                    label="Make / Model"
+                    value={reportMeta.make_model}
+                    placeholder="Enter make / model"
+                    onChange={(value) =>
+                        setReportMeta((prev) => ({
+                            ...prev,
+                            make_model: value,
+                        }))
+                    }
+                />
+
+                <EditableHeaderInput
+                    label="Identification No."
+                    value={reportMeta.identification_no}
+                    placeholder="Enter identification no."
+                    onChange={(value) =>
+                        setReportMeta((prev) => ({
+                            ...prev,
+                            identification_no: value,
+                        }))
+                    }
+                />
+
+                <EditableHeaderInput
+                    label="Location"
+                    value={reportMeta.location}
+                    placeholder="Enter location"
+                    onChange={(value) =>
+                        setReportMeta((prev) => ({
+                            ...prev,
+                            location: value,
+                        }))
+                    }
+                />
+
+                <EditableHeaderInput
+                    label="Name of Operator"
+                    value={reportMeta.name_of_operator}
+                    placeholder="Enter operator name"
+                    onChange={(value) =>
+                        setReportMeta((prev) => ({
+                            ...prev,
+                            name_of_operator: value,
+                        }))
+                    }
+                />
+            </div>
+
+            {isInternalMaker && (
+                <p className="mt-3 text-xs text-gray-500">
+                    If no contractor is selected, organization name will be used in the report.
+                </p>
+            )}
+        </div>
+    );
+};
+
 
 // ─────────────────────────────────────────────
 // MakerDashboard
@@ -222,6 +871,15 @@ export default function MakerDashboard() {
         identification_no: "",
         location: "",
         name_of_operator: "",
+        name_of_contractor: "",
+    });
+
+    const [filters, setFilters] = useState({
+        fromDate: "",
+        toDate: "",
+        contractor: "all",
+        status: "all",
+        type: "all",
     });
 
     const [checklists, setChecklists] = useState([]);
@@ -238,10 +896,19 @@ export default function MakerDashboard() {
     const [pendingSubmitPayload, setPendingSubmitPayload] = useState(null);
     const [signatureSubmitting, setSignatureSubmitting] = useState(false);
 
+    const [currentUserProfile, setCurrentUserProfile] = useState({});
+    const [contractors, setContractors] = useState([]);
+    const [contractorsLoading, setContractorsLoading] = useState(false);
+
     const [signaturePurpose, setSignaturePurpose] = useState(null);
     const [pendingCreateSubmitFormData, setPendingCreateSubmitFormData] = useState(null);
 
     const [historyChecklist, setHistoryChecklist] = useState(null);
+
+    const [readonlyChecklist, setReadonlyChecklist] = useState(null);
+
+    const currentUserType = String(currentUserProfile?.user_type || "").toUpperCase();
+    const isInternalMaker = currentUserType === "INTERNAL";
 
     const sigCanvasRef = useRef(null);
 
@@ -267,8 +934,28 @@ export default function MakerDashboard() {
 
 
     const loadCreateTemplates = async () => {
-        if (!projectId || !orgId) {
-            showToast("Project or organization not found.", "error");
+        let effectiveProjectId = String(projectId || "").trim();
+        let effectiveOrgId = String(orgId || "").trim();
+
+        // Important: fresh login case.
+        // If state is empty, resolve again from access token / USER_DATA / localStorage.
+        if (!effectiveProjectId || !effectiveOrgId) {
+            const ctx = resolveMakerContext();
+
+            effectiveProjectId = ctx.projectId;
+            effectiveOrgId = ctx.orgId;
+
+            setProjectId(effectiveProjectId);
+            setOrgId(effectiveOrgId);
+            setCurrentUserProfile(ctx.profile);
+        }
+
+        if (!effectiveProjectId || !effectiveOrgId) {
+            setTemplates([]);
+            showToast(
+                "Project or organization not found. Please select/open your project profile once.",
+                "error"
+            );
             return;
         }
 
@@ -276,8 +963,8 @@ export default function MakerDashboard() {
 
         try {
             const catRes = await listSafetyCategories({
-                org_id: orgId,
-                project_id: projectId,
+                org_id: effectiveOrgId,
+                project_id: effectiveProjectId,
                 active: true,
             });
 
@@ -296,8 +983,8 @@ export default function MakerDashboard() {
             }
 
             const tplRes = await listSafetyTemplates({
-                org_id: orgId,
-                project_id: projectId,
+                org_id: effectiveOrgId,
+                project_id: effectiveProjectId,
                 category: safetyCategory.id,
                 status: "ACTIVE",
                 is_latest: true,
@@ -308,6 +995,7 @@ export default function MakerDashboard() {
 
             setTemplates(list);
         } catch (err) {
+            setTemplates([]);
             showToast(
                 err?.response?.data?.detail || "Failed to load safety checklists.",
                 "error"
@@ -317,11 +1005,44 @@ export default function MakerDashboard() {
         }
     };
 
+
+    const loadContractorNames = async () => {
+        if (!orgId || !projectId || !isInternalMaker) {
+            setContractors([]);
+            return;
+        }
+
+        setContractorsLoading(true);
+
+        try {
+            const res = await listContractorNamesByOrg(orgId, projectId);
+            const raw = res?.data;
+
+            const list = Array.isArray(raw) ? raw : raw?.results ?? [];
+
+            setContractors(list);
+        } catch (err) {
+            setContractors([]);
+            showToast(
+                err?.response?.data?.detail || "Failed to load contractor names.",
+                "error"
+            );
+        } finally {
+            setContractorsLoading(false);
+        }
+    };
+
     useEffect(() => {
-        if (view === "create" && projectId && orgId) {
+        if (view === "create" && orgId && projectId) {
             loadCreateTemplates();
         }
-    }, [view, projectId, orgId]);
+    }, [view, orgId, projectId]);
+
+    useEffect(() => {
+        if (view === "create" && orgId && projectId && isInternalMaker) {
+            loadContractorNames();
+        }
+    }, [view, orgId, projectId, isInternalMaker]);
 
 
 
@@ -354,6 +1075,7 @@ export default function MakerDashboard() {
                     identification_no: headerMeta.identification_no || "",
                     location: headerMeta.location || "",
                     name_of_operator: headerMeta.name_of_operator || "",
+                    name_of_contractor: "",
                 });
 
                 const initialAnswers = {};
@@ -386,9 +1108,17 @@ export default function MakerDashboard() {
 
 
     useEffect(() => {
-        setProjectId(String(resolveActiveProjectId?.() || ""));
-        setOrgId(String(resolveOrgId?.() || ""));
+        const ctx = resolveMakerContext();
+
+        setProjectId(ctx.projectId);
+        setOrgId(ctx.orgId);
+        setCurrentUserProfile(ctx.profile);
     }, []);
+
+    useEffect(() => {
+        console.log("MAKER USER PROFILE:", currentUserProfile);
+        console.log("IS INTERNAL MAKER:", isInternalMaker);
+    }, [currentUserProfile, isInternalMaker]);
 
     useEffect(() => {
         fetchList();
@@ -396,13 +1126,28 @@ export default function MakerDashboard() {
 
 
     const openCreateChecklist = () => {
+        const ctx = resolveMakerContext();
+
+        if (!ctx.projectId || !ctx.orgId) {
+            showToast(
+                "Project or organization not found. Please select/open your project profile once.",
+                "error"
+            );
+            return;
+        }
+
+        setProjectId(ctx.projectId);
+        setOrgId(ctx.orgId);
+        setCurrentUserProfile(ctx.profile);
+
         setSelectedTemplateId("");
         setSelectedTemplate(null);
         setCreateAnswers({});
         setCreateRemarks({});
         setCreateMedia({});
+        setContractors([]);
         setView("create");
-    };
+    }
 
     const backFromCreate = () => {
         setSelectedTemplateId("");
@@ -415,6 +1160,7 @@ export default function MakerDashboard() {
             identification_no: "",
             location: "",
             name_of_operator: "",
+            name_of_contractor: "",
         });
         setView("dashboard");
     };
@@ -424,31 +1170,108 @@ export default function MakerDashboard() {
         (c.current_assignee_role || "").toUpperCase() === "MAKER" &&
         Number(c.current_assignee_id) === Number(userId);
 
-    const makerInWorkflow = (c) => !!c.maker_in_workflow;
+    const makerInWorkflow = (c) => Boolean(c?.maker_in_workflow);
 
     const rejectedPoints = (c) => Number(c.maker_rejected_points ?? 0);
 
-    /** Checklists completed where this user is the Maker in workflow (from API filter). */
-    const makerCompletedChecklists = checklists.filter(
-        (c) => (c.status || "").toLowerCase() === "completed" && makerInWorkflow(c)
+    const statusOf = (c) => String(c.status || "").toLowerCase();
+
+    const currentRoleOf = (c) =>
+        String(c.current_assignee_role || "").toUpperCase();
+
+    const reviewRoundCount = (c) =>
+        Number(c?.review_state?.completed_review_rounds ?? 0);
+
+    const isClosedRejected = (c) => statusOf(c) === "closed_rejected";
+
+    const isFinalChecklist = (c) =>
+        statusOf(c) === "completed" || statusOf(c) === "closed_rejected";
+
+    const isRectificationCycle = (c) =>
+        reviewRoundCount(c) > 0 || rejectedPoints(c) > 0;
+
+    const makerCanRectify = (c) =>
+        makerInWorkflow(c) &&
+        isMakerTurn(c) &&
+        rejectedPoints(c) > 0;
+
+    // Pending buckets should NOT be affected by filters.
+    // So use raw checklists for pending/review/rectification.
+    const makerPendingReview = checklists.filter(
+        (c) =>
+            makerInWorkflow(c) &&
+            !isFinalChecklist(c) &&
+            statusOf(c) === "in_progress" &&
+            currentRoleOf(c) === "CHECKER" &&
+            !isRectificationCycle(c)
     );
 
-    /** Maker is current assignee and checklist not completed. */
-    const makerActive = checklists.filter(
-        (c) => (c.status || "").toLowerCase() !== "completed" && isMakerTurn(c)
+    const makerPendingRectification = checklists.filter(
+        (c) =>
+            makerInWorkflow(c) &&
+            !isFinalChecklist(c) &&
+            statusOf(c) === "in_progress" &&
+            isRectificationCycle(c)
     );
 
-    /** Rejected by supervisor/checker: at least one submission in reject state. */
-    const makerRejected = makerActive.filter((c) => rejectedPoints(c) > 0);
+    // Raw completed list.
+    // Filters will apply only on this completed list.
+    const makerCompletedRaw = checklists.filter(
+        (c) => makerInWorkflow(c) && isFinalChecklist(c)
+    );
 
-    /** First-time / forward assignment: maker’s turn, no rejected points. */
-    const makerAssigned = makerActive.filter((c) => rejectedPoints(c) === 0);
+    // Filter options should also come from completed checklists only.
+    const contractorOptions = Array.from(
+        new Set(makerCompletedRaw.map(getChecklistContractor).filter(Boolean))
+    ).sort();
+
+    const typeOptions = Array.from(
+        new Set(makerCompletedRaw.map(getChecklistType).filter(Boolean))
+    ).sort();
+
+    // Final completed list after date/contractor/status/type filter.
+    const makerCompletedChecklists = applyChecklistFilters(
+        makerCompletedRaw,
+        filters
+    );
+
+    // These counters are affected by filters because they belong to completed bucket.
+    const makerApprovedCount = makerCompletedChecklists.filter(isApprovedChecklist).length;
+
+    const makerRejectedCount = makerCompletedChecklists.filter(isRejectedChecklist).length;
+
+    const safeCount = (value) => {
+        const numberValue = Number(value);
+        return Number.isFinite(numberValue) ? numberValue : 0;
+    };
+
+    const makerTotalCount =
+        safeCount(makerPendingReview?.length) +
+        safeCount(makerPendingRectification?.length) +
+        safeCount(makerApprovedCount) +
+        safeCount(makerRejectedCount);
+
 
     const totalQuestionsLabel = (c) => {
         const n = c.items_count;
         if (n == null || Number.isNaN(Number(n))) return null;
         const t = Number(n);
         return `${t} question${t === 1 ? "" : "s"}`;
+    };
+
+    const formatChecklistDateTime = (value) => {
+        if (!value) return "";
+
+        const date = new Date(value);
+
+        return date.toLocaleString("en-GB", {
+            day: "2-digit",
+            month: "2-digit",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: true,
+        });
     };
 
     const rejectedPointsLabel = (c) => {
@@ -601,38 +1424,38 @@ export default function MakerDashboard() {
 
 
 
-    const handleSubmitSingleFix = async (submissionId) => {
-        if (!detail) return;
+    // const handleSubmitSingleFix = async (submissionId) => {
+    //     if (!detail) return;
 
-        const submissions = [];
+    //     const submissions = [];
 
-        (detail.items || []).forEach((item) => {
-            const sub = (item.submissions || []).find((s) => s.id === submissionId);
-            if (!sub) return;
+    //     (detail.items || []).forEach((item) => {
+    //         const sub = (item.submissions || []).find((s) => s.id === submissionId);
+    //         if (!sub) return;
 
-            submissions.push({
-                submission_id: sub.id,
-                answer: makerAnswers[sub.id] || "",
-                maker_remarks: makerRemarks[sub.id] ?? "",
-            });
-        });
+    //         submissions.push({
+    //             submission_id: sub.id,
+    //             answer: makerAnswers[sub.id] || "",
+    //             maker_remarks: makerRemarks[sub.id] ?? "",
+    //         });
+    //     });
 
-        if (!submissions.length) {
-            showToast("Could not find fix to submit.", "error");
-            return;
-        }
+    //     if (!submissions.length) {
+    //         showToast("Could not find fix to submit.", "error");
+    //         return;
+    //     }
 
-        if (!submissions[0]?.answer) {
-            showToast("Please answer this question before submitting.", "error");
-            return;
-        }
+    //     if (!submissions[0]?.answer) {
+    //         showToast("Please answer this question before submitting.", "error");
+    //         return;
+    //     }
 
-        // IMPORTANT:
-        // Single fix submit also needs maker signature.
-        setPendingSubmitPayload({ submissions });
-        setSignaturePurpose("submit_fix");
-        setIsMakerSignatureModalOpen(true);
-    };
+    //     // IMPORTANT:
+    //     // Single fix submit also needs maker signature.
+    //     setPendingSubmitPayload({ submissions });
+    //     setSignaturePurpose("submit_fix");
+    //     setIsMakerSignatureModalOpen(true);
+    // };
 
 
     const handleCloseMakerSignatureModal = () => {
@@ -718,6 +1541,46 @@ export default function MakerDashboard() {
         }
     };
 
+
+    const handleDownloadReport = async (item) => {
+        if (!item?.id) return;
+
+        try {
+            const res = await downloadSafetyReport(item.id, {
+                org_id: orgId,
+                mode: "download",
+            });
+
+            const blob = res?.data;
+            if (!blob) {
+                showToast("Report file not found.", "error");
+                return;
+            }
+
+            const url = window.URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+            const link = document.createElement("a");
+
+            const safeName = String(item.name || "safety-report")
+                .trim()
+                .replace(/[^\w.-]+/g, "-");
+
+            link.href = url;
+            link.download = `${safeName}-${item.id}.pdf`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+
+            window.URL.revokeObjectURL(url);
+            showToast("Report downloaded", "success");
+        } catch (err) {
+            showToast(
+                err?.response?.data?.detail || err?.message || "Download failed",
+                "error"
+            );
+        }
+    };
+
+
     const handleCreateAndSubmitChecklist = async () => {
         if (!selectedTemplate) {
             showToast("Please select checklist.", "error");
@@ -729,7 +1592,15 @@ export default function MakerDashboard() {
             ["identification_no", "Identification No."],
             ["location", "Location"],
             ["name_of_operator", "Name of Operator"],
+            ["name_of_contractor", "Name of Contractor"],
         ];
+
+        // if (isInternalMaker) {
+        //     requiredReportFields.push([
+        //         "name_of_contractor",
+        //         "Contractor Name",
+        //     ]);
+        // }
 
         const missingReportField = requiredReportFields.find(
             ([key]) => !String(reportMeta[key] || "").trim()
@@ -747,10 +1618,17 @@ export default function MakerDashboard() {
             return;
         }
 
-        const unanswered = questions.find((q) => !createAnswers[q.id]);
+        const unansweredIndex = questions.findIndex(
+            (q) => !String(createAnswers[q.id] || "").trim()
+        );
 
-        if (unanswered) {
-            showToast(`Please answer: ${unanswered.text}`, "error");
+        if (unansweredIndex !== -1) {
+            const unanswered = questions[unansweredIndex];
+
+            showToast(
+                `Please answer Question ${unansweredIndex + 1}`,
+                "error"
+            );
             return;
         }
 
@@ -777,6 +1655,8 @@ export default function MakerDashboard() {
                 identification_no: reportMeta.identification_no || "",
                 location: reportMeta.location || "",
                 name_of_operator: reportMeta.name_of_operator || "",
+
+                name_of_contractor: reportMeta.name_of_contractor || "",
             })
         );
 
@@ -902,11 +1782,10 @@ export default function MakerDashboard() {
                                         </div>
                                         <div>
                                             <h1 className="text-lg font-bold text-foreground sm:text-xl">
-                                                Create Safety Checklist
+                                                Start Safety Checklist
                                             </h1>
                                             <p className="text-sm text-muted-foreground">
-                                                Select a configured checklist, answer questions, upload photos, and
-                                                submit to safety officers.
+                                                Choose the checklist to start the inspection.
                                             </p>
                                         </div>
                                     </div>
@@ -914,7 +1793,7 @@ export default function MakerDashboard() {
 
                                 <div className="mb-6 rounded-xl border bg-card p-5 shadow-sm">
                                     <label className="mb-1.5 block text-sm font-medium text-foreground">
-                                        Checklist
+                                        Checklists
                                     </label>
 
                                     <select
@@ -929,7 +1808,7 @@ export default function MakerDashboard() {
 
                                         {templates.map((tpl) => (
                                             <option key={tpl.id} value={tpl.id}>
-                                                {tpl.title} {tpl.template_code ? `(${tpl.template_code})` : ""}
+                                                {tpl.title}
                                             </option>
                                         ))}
                                     </select>
@@ -958,10 +1837,71 @@ export default function MakerDashboard() {
                                             </p>
                                         </div>
 
-                                        <div className="mb-4 rounded-xl border bg-card p-5 shadow-sm">
+                                        <ReportHeaderCreateCard
+                                            selectedTemplate={selectedTemplate}
+                                            reportMeta={reportMeta}
+                                            setReportMeta={setReportMeta}
+                                            projectId={projectId}
+                                            currentUserProfile={currentUserProfile}
+                                            isInternalMaker={isInternalMaker}
+                                            contractors={contractors}
+                                            contractorsLoading={contractorsLoading}
+                                        />
+
+                                        {/* <div className="mb-4 rounded-xl border bg-card p-5 shadow-sm">
                                             <h3 className="mb-4 text-sm font-semibold text-foreground">
                                                 Inspection Details
                                             </h3>
+
+                                            {isInternalMaker && (
+                                                <div className="mb-4">
+                                                    <p className="mt-1 text-xs text-gray-500">
+                                                        If no contractor is selected, organization name will be used in the report.
+                                                    </p>
+                                                    <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                                                        Contractor Name
+                                                    </label>
+
+                                                    <select
+                                                        value={reportMeta.name_of_contractor}
+                                                        onChange={(e) =>
+                                                            setReportMeta((prev) => ({
+                                                                ...prev,
+                                                                name_of_contractor: e.target.value,
+                                                            }))
+                                                        }
+                                                        disabled={contractorsLoading}
+                                                        className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                                                    >
+                                                        <option value="">
+                                                            {contractorsLoading
+                                                                ? "Loading contractors..."
+                                                                : "Use organization name"}
+                                                        </option>
+
+                                                        {contractors.map((contractor) => {
+                                                            const name =
+                                                                typeof contractor === "string"
+                                                                    ? contractor
+                                                                    : contractor?.name || contractor?.contractor_name || "";
+
+                                                            if (!name) return null;
+
+                                                            return (
+                                                                <option key={name} value={name}>
+                                                                    {name}
+                                                                </option>
+                                                            );
+                                                        })}
+                                                    </select>
+
+                                                    {!contractorsLoading && contractors.length === 0 && (
+                                                        <p className="mt-1 text-xs text-red-500">
+                                                            No contractor found in this project.
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            )}
 
                                             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                                 <div>
@@ -1036,7 +1976,7 @@ export default function MakerDashboard() {
                                                     />
                                                 </div>
                                             </div>
-                                        </div>
+                                        </div> */}
 
                                         <div className="space-y-4">
                                             {(selectedTemplate.questions || []).map((q, idx) => (
@@ -1076,16 +2016,19 @@ export default function MakerDashboard() {
                                                                 Remark / Comment
                                                             </label>
                                                             <textarea
-                                                                rows={2}
+                                                                rows={1}
                                                                 value={createRemarks[q.id] || ""}
-                                                                onChange={(e) =>
+                                                                onChange={(e) => {
                                                                     setCreateRemarks((prev) => ({
                                                                         ...prev,
                                                                         [q.id]: e.target.value,
-                                                                    }))
-                                                                }
-                                                                className="w-full rounded-lg border border-border bg-muted/30 p-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
-                                                                placeholder="Write comment..."
+                                                                    }));
+
+                                                                    autoResizeTextarea(e.target);
+                                                                }}
+                                                                onInput={(e) => autoResizeTextarea(e.target)}
+                                                                className="min-h-[42px] w-full resize-none overflow-hidden rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
+                                                                placeholder="Add comment if you want to reject this question..."
                                                             />
                                                         </div>
 
@@ -1106,6 +2049,12 @@ export default function MakerDashboard() {
                                                                     [q.id]: file,
                                                                 }));
                                                             }}
+                                                            onRemove={() =>
+                                                                setCreateMedia((prev) => ({
+                                                                    ...prev,
+                                                                    [q.id]: undefined,
+                                                                }))
+                                                            }
                                                         />
                                                     </div>
                                                 </div>
@@ -1143,6 +2092,8 @@ export default function MakerDashboard() {
                                     </p>
                                 </div>
 
+                                <ReportHeaderInfoCard detail={detail} />
+
                                 {makerEditableItems.length === 0 ? (
                                     <p className="py-8 text-center text-sm text-muted-foreground">No items pending for you right now.</p>
                                 ) : (
@@ -1174,7 +2125,7 @@ export default function MakerDashboard() {
                                                         </span>
                                                     ) : (
                                                         <span className="inline-flex rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">
-                                                            No Rework
+                                                            No Rectification required
                                                         </span>
                                                     )}
 
@@ -1253,10 +2204,16 @@ export default function MakerDashboard() {
                                                                         [sub.id]: file,
                                                                     }));
                                                                 }}
+                                                                onRemove={() =>
+                                                                    setMakerMedia((prev) => ({
+                                                                        ...prev,
+                                                                        [sub.id]: undefined,
+                                                                    }))
+                                                                }
                                                             />
                                                         )}
 
-                                                        <div className="flex justify-end pt-1">
+                                                        {/* <div className="flex justify-end pt-1">
                                                             <button type="button"
                                                                 onClick={() => handleSubmitSingleFix(sub.id)}
                                                                 disabled={submitting}
@@ -1264,7 +2221,7 @@ export default function MakerDashboard() {
                                                                 <Send className="h-3.5 w-3.5" />
                                                                 Submit Fix
                                                             </button>
-                                                        </div>
+                                                        </div> */}
                                                     </div>
                                                 </div>
                                             )
@@ -1295,11 +2252,11 @@ export default function MakerDashboard() {
                                         </div>
                                         <div>
                                             <h1 className="text-xl font-bold text-foreground sm:text-2xl">
-                                                Maker Dashboard
+                                                Safety Checklist Dashboard
                                             </h1>
-                                            <p className="text-sm text-muted-foreground">
+                                            {/* <p className="text-sm text-muted-foreground">
                                                 Create safety checklist and fix rejected inspection items
-                                            </p>
+                                            </p> */}
                                         </div>
                                     </div>
 
@@ -1309,92 +2266,184 @@ export default function MakerDashboard() {
                                         className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:shadow-md"
                                     >
                                         <Plus className="h-4 w-4" />
-                                        Create Checklist
+                                        Start Checklist
                                     </button>
                                 </div>
 
                                 {/* Counter cards */}
-                                <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+                                <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
                                     {[
-                                        { label: "Assigned", icon: <Clock className="h-3.5 w-3.5 text-orange-500" />, colorCls: "text-orange-600", count: makerAssigned.length },
-                                        { label: "Rejected", icon: <CircleAlert className="h-3.5 w-3.5 text-red-500" />, colorCls: "text-red-600", count: makerRejected.length },
-                                        { label: "Completed", icon: <CheckCircle className="h-3.5 w-3.5 text-green-600" />, colorCls: "text-green-600", count: makerCompletedChecklists.length },
+                                        {
+                                            label: "Pending Reviews",
+                                            icon: <Clock className="h-3.5 w-3.5 text-orange-500" />,
+                                            colorCls: "text-orange-600",
+                                            count: makerPendingReview.length,
+                                        },
+                                        {
+                                            label: "Pending Rectifications",
+                                            icon: <CircleAlert className="h-3.5 w-3.5 text-red-500" />,
+                                            colorCls: "text-purple-600",
+                                            count: makerPendingRectification.length,
+                                        },
+                                        {
+                                            label: "Approved",
+                                            icon: <CheckCircle className="h-3.5 w-3.5 text-green-600" />,
+                                            colorCls: "text-green-600",
+                                            count: makerApprovedCount,
+                                        },
+                                        {
+                                            label: "Rejected",
+                                            icon: <CircleAlert className="h-3.5 w-3.5 text-red-500" />,
+                                            colorCls: "text-red-600",
+                                            count: makerRejectedCount,
+                                        },
+                                        {
+                                            label: "Total",
+                                            icon: <ClipboardList className="h-3.5 w-3.5 text-blue-600" />,
+                                            colorCls: "text-blue-600",
+                                            count: makerTotalCount,
+                                        },
                                     ].map(({ label, icon, colorCls, count }) => (
                                         <div key={label} className="rounded-xl border bg-card p-4 shadow-sm">
                                             <div className="mb-1 flex items-center gap-1.5">
                                                 {icon}
                                                 <span className={`text-xs font-medium ${colorCls}`}>{label}</span>
                                             </div>
-                                            <p className="text-2xl font-bold text-foreground">{count}</p>
+                                            <p className="text-2xl font-bold text-foreground">
+                                                {Number.isFinite(Number(count)) ? Number(count) : 0}
+                                            </p>
                                         </div>
                                     ))}
                                 </div>
 
-                                {/* Pending Fix Requests */}
+                                {/* Pending for Review */}
                                 <div className="mb-6">
                                     <div className="mb-2 flex items-center gap-2">
                                         <Clock className="h-4 w-4 text-muted-foreground" />
-                                        <h2 className="text-sm font-semibold text-foreground sm:text-base">Assigned Checklists</h2>
-                                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{makerAssigned.length}</span>
+                                        <h2 className="text-sm text-orange-500 font-semibold text-foreground sm:text-base">
+                                            Pending for Review
+                                        </h2>
+                                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                                            {makerPendingReview.length}
+                                        </span>
                                     </div>
+
                                     <div className="rounded-xl border bg-card shadow-sm">
-                                        {makerAssigned.length === 0 ? (
+                                        {makerPendingReview.length === 0 ? (
                                             <p className="p-4 text-sm text-muted-foreground">No items</p>
                                         ) : (
-                                            makerAssigned.map((item) => (
-                                                <div key={item.id} className="flex flex-col gap-2 border-b border-border/50 p-4 last:border-0 sm:flex-row sm:items-center sm:justify-between">
+                                            makerPendingReview.map((item) => (
+                                                <div
+                                                    key={item.id}
+                                                    className="flex flex-col gap-2 border-b border-border/50 p-4 last:border-0 sm:flex-row sm:items-center sm:justify-between"
+                                                >
                                                     <div>
                                                         <p className="font-medium text-foreground">{item.name}</p>
                                                         <p className="text-xs text-muted-foreground">
-                                                            {item.created_at ? new Date(item.created_at).toLocaleDateString() : ""}
+                                                            {formatChecklistDateTime(item.created_at)}
                                                             {totalQuestionsLabel(item) ? ` · ${totalQuestionsLabel(item)}` : ""}
                                                         </p>
                                                     </div>
-                                                    <button type="button" onClick={() => openMakerFix(item)}
-                                                        className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:shadow-md">
-                                                        Start Now
-                                                    </button>
+
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="inline-flex items-center rounded-full bg-orange-100 px-3 py-1 text-xs font-semibold text-orange-700">
+                                                            In Review
+                                                        </span>
+
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setReadonlyChecklist(item)}
+                                                            className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                                                        >
+                                                            View
+                                                        </button>
+                                                    </div>
                                                 </div>
                                             ))
                                         )}
                                     </div>
                                 </div>
 
-                                {/* Rejected (supervisor / checker) */}
+                                {/* Pending for Rectification */}
                                 <div className="mb-6">
                                     <div className="mb-2 flex items-center gap-2">
                                         <Send className="h-4 w-4 text-muted-foreground" />
-                                        <h2 className="text-sm font-semibold text-foreground sm:text-base">Rejected Checklists</h2>
-                                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{makerRejected.length}</span>
+                                        <h2 className="text-sm text-red-500 font-semibold text-foreground sm:text-base">
+                                            Pending for Rectification
+                                        </h2>
+                                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                                            {makerPendingRectification.length}
+                                        </span>
                                     </div>
+
                                     <div className="rounded-xl border bg-card shadow-sm">
-                                        {makerRejected.length === 0 ? (
+                                        {makerPendingRectification.length === 0 ? (
                                             <p className="p-4 text-sm text-muted-foreground">No items</p>
                                         ) : (
-                                            makerRejected.map((item) => (
-                                                <div key={item.id} className="flex flex-col gap-2 border-b border-border/50 p-4 last:border-0 sm:flex-row sm:items-center sm:justify-between">
-                                                    <div>
-                                                        <p className="font-medium text-foreground">{item.name}</p>
-                                                        <p className="text-xs text-muted-foreground">
-                                                            {item.created_at ? new Date(item.created_at).toLocaleDateString() : ""}
-                                                            {rejectedPointsLabel(item) ? ` · ${rejectedPointsLabel(item)}` : ""}
-                                                        </p>
+                                            makerPendingRectification.map((item) => {
+                                                const canRectify = makerCanRectify(item);
+
+                                                return (
+                                                    <div
+                                                        key={item.id}
+                                                        className="flex flex-col gap-2 border-b border-border/50 p-4 last:border-0 sm:flex-row sm:items-center sm:justify-between"
+                                                    >
+                                                        <div>
+                                                            <p className="font-medium text-foreground">{item.name}</p>
+                                                            <p className="text-xs text-muted-foreground">
+                                                                {item.created_at ? formatChecklistDateTime(item.created_at) : ""}
+                                                                {rejectedPointsLabel(item) ? ` · ${rejectedPointsLabel(item)}` : ""}
+                                                            </p>
+                                                        </div>
+
+                                                        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                                                            <span
+                                                                className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ${canRectify
+                                                                    ? "bg-red-100 text-purple-700"
+                                                                    : "bg-orange-100 text-purple-700"
+                                                                    }`}
+                                                            >
+                                                                {canRectify ? "Rectification Pending" : "Rectifying"}
+                                                            </span>
+
+                                                            {canRectify ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => openMakerFix(item)}
+                                                                    className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:shadow-md"
+                                                                >
+                                                                    Rectify now
+                                                                </button>
+                                                            ) : (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setReadonlyChecklist(item)}
+                                                                    className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                                                                >
+                                                                    View
+                                                                </button>
+                                                            )}
+                                                        </div>
                                                     </div>
-                                                    <button type="button" onClick={() => openMakerFix(item)}
-                                                        className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:shadow-md">
-                                                        Fix now
-                                                    </button>
-                                                </div>
-                                            ))
+                                                );
+                                            })
                                         )}
                                     </div>
                                 </div>
+
+
+                                <ChecklistFilters
+                                    filters={filters}
+                                    setFilters={setFilters}
+                                    contractorOptions={contractorOptions}
+                                    typeOptions={typeOptions}
+                                />
 
                                 {/* Completed */}
                                 <div className="mb-6">
                                     <div className="mb-2 flex items-center gap-2">
                                         <CheckCircle className="h-4 w-4 text-muted-foreground" />
-                                        <h2 className="text-sm font-semibold text-foreground sm:text-base">Completed Checklists</h2>
+                                        <h2 className="text-sm font-semibold text-foreground sm:text-base text-green-500">Completed Checklists</h2>
                                         <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{makerCompletedChecklists.length}</span>
                                     </div>
                                     <div className="rounded-xl border bg-card shadow-sm">
@@ -1402,21 +2451,46 @@ export default function MakerDashboard() {
                                             <p className="p-4 text-sm text-muted-foreground">No items</p>
                                         ) : (
                                             makerCompletedChecklists.map((item) => (
-                                                <div key={item.id} className="flex flex-col gap-2 border-b border-border/50 p-4 last:border-0 sm:flex-row sm:items-center sm:justify-between">
+                                                <div
+                                                    key={item.id}
+                                                    className="flex flex-col gap-2 border-b border-border/50 p-4 last:border-0 sm:flex-row sm:items-center sm:justify-between"
+                                                >
                                                     <div>
                                                         <p className="font-medium text-foreground">{item.name}</p>
                                                         <p className="text-xs text-muted-foreground">
-                                                            {item.created_at ? new Date(item.created_at).toLocaleDateString() : ""}
+                                                            {item.created_at ? formatChecklistDateTime(item.created_at) : ""}
                                                             {totalQuestionsLabel(item) ? ` · ${totalQuestionsLabel(item)}` : ""}
                                                         </p>
                                                     </div>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setHistoryChecklist(item)}
-                                                        className="rounded-lg border border-green-200 bg-green-50 px-3 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-100"
-                                                    >
-                                                        View History
-                                                    </button>
+
+                                                    <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+                                                        <span
+                                                            className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ${isClosedRejected(item)
+                                                                ? "bg-red-100 text-red-700"
+                                                                : "bg-green-100 text-green-700"
+                                                                }`}
+                                                        >
+                                                            {isClosedRejected(item) ? "Rejected" : "Approved"}
+                                                        </span>
+
+                                                        <button
+                                                            type="button"
+                                                            title="View History"
+                                                            onClick={() => setHistoryChecklist(item)}
+                                                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-700 transition-colors hover:bg-blue-100"
+                                                        >
+                                                            <Eye className="h-4 w-4" />
+                                                        </button>
+
+                                                        <button
+                                                            type="button"
+                                                            title="Download Report"
+                                                            onClick={() => handleDownloadReport(item)}
+                                                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-green-200 bg-green-50 text-green-700 transition-colors hover:bg-green-100"
+                                                        >
+                                                            <Download className="h-4 w-4" />
+                                                        </button>
+                                                    </div>
                                                 </div>
                                             ))
                                         )}
@@ -1426,6 +2500,12 @@ export default function MakerDashboard() {
                         )}
                     </>
                 )}
+
+                <SafetyChecklistReadonlyModal
+                    open={!!readonlyChecklist}
+                    checklistId={readonlyChecklist?.id}
+                    onClose={() => setReadonlyChecklist(null)}
+                />
 
                 <SafetyChecklistHistoryModal
                     open={!!historyChecklist}
@@ -1439,7 +2519,7 @@ export default function MakerDashboard() {
                         <div className="w-full max-w-2xl rounded-xl bg-white p-5 shadow-xl">
                             <div className="mb-3 flex items-center justify-between">
                                 <h3 className="text-base font-semibold text-foreground">
-                                    Your signature
+                                    Final Signature
                                 </h3>
                                 <button
                                     type="button"
@@ -1450,7 +2530,7 @@ export default function MakerDashboard() {
                                 </button>
                             </div>
                             <p className="mb-3 text-xs text-muted-foreground">
-                                Sign to confirm your first full submission of this checklist.
+                                Draw your signature and submit to complete the checklist action.
                             </p>
                             <div className="rounded-lg border border-border bg-white p-2">
                                 <SignatureCanvas
@@ -1459,7 +2539,7 @@ export default function MakerDashboard() {
                                     canvasProps={{
                                         width: 760,
                                         height: 220,
-                                        className: "w-full h-[220px]",
+                                        className: "h-[220px] w-full",
                                     }}
                                 />
                             </div>

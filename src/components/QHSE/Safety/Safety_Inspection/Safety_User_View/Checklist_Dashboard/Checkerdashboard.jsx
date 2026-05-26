@@ -10,13 +10,20 @@ import {
     X as XIcon,
     Check,
     Upload,
+    Download,
+    CircleAlert,
+    ClipboardList,
 } from "lucide-react";
 
 import { getCurrentUserId } from "../../../../../../utils/UserUtils";
-import { approveSafetyChecklist, getSafetyChecklist, listSafetyChecklists, rejectSafetyChecklist, resolveActiveProjectId } from "../../../../../../api";
+import { approveSafetyChecklist, getSafetyChecklist, listSafetyChecklists, rejectSafetyChecklist, resolveActiveProjectId, downloadSafetyReport } from "../../../../../../api";
 import { showToast } from "../../../../../../utils/toast";
 import SignatureCanvas from "react-signature-canvas";
 import SafetyChecklistHistoryModal from "../../SafetyChecklistHistoryModal";
+import { autoResizeTextarea } from "./Makerdashboard";
+
+import SafetyChecklistReadonlyModal from "../../SafetyChecklistReadonlyModal";
+
 
 // ─── Shared inline UI helpers ────────────────────────────────
 const QuestionBadge = ({ number }) => (
@@ -33,7 +40,7 @@ const resolveMediaUrl = (path) => {
     const base =
         window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost"
             ? "http://127.0.0.1:8001"
-            : "https://konstruct.world/checklist";
+            : "https://konstruct.world/checklists";
 
     const clean = path.startsWith("/") ? path : `/${path}`;
     return `${base}${clean}`;
@@ -78,12 +85,26 @@ const NoPhotoLabel = () => (
     </span>
 );
 
-const PhotoUploadArea = ({ id, previewBase64, onFileChange, label = "Attach photo" }) => {
+const PhotoUploadArea = ({
+    id,
+    previewBase64,
+    onFileChange,
+    onRemove,
+    label = "Attach photo",
+}) => {
+    const inputRef = useRef(null);
     const previewUrl = previewBase64
         ? typeof previewBase64 === "string"
             ? resolveMediaUrl(previewBase64)
             : URL.createObjectURL(previewBase64)
         : null;
+
+    const handleRemove = () => {
+        if (inputRef.current) {
+            inputRef.current.value = "";
+        }
+        onRemove?.();
+    };
 
     return (
         <div className="mt-3">
@@ -95,9 +116,14 @@ const PhotoUploadArea = ({ id, previewBase64, onFileChange, label = "Attach phot
                         alt="Preview"
                         className="h-20 w-20 rounded-lg border border-border object-cover shadow-sm"
                     />
-                    <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-green-500 text-white shadow">
-                        <Check className="h-3 w-3" />
-                    </span>
+                    <button
+                        type="button"
+                        onClick={handleRemove}
+                        className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-white shadow transition-colors hover:bg-red-600"
+                        aria-label="Remove uploaded photo"
+                    >
+                        <XIcon className="h-3 w-3" />
+                    </button>
                 </div>
             ) : (
                 <label
@@ -109,6 +135,7 @@ const PhotoUploadArea = ({ id, previewBase64, onFileChange, label = "Attach phot
                 </label>
             )}
             <input
+                ref={inputRef}
                 id={`photo-upload-${id}`}
                 type="file"
                 accept="image/*"
@@ -142,7 +169,7 @@ const YesNoNaButtons = ({ value, onChange }) => (
         {[
             { opt: "yes", label: "Yes", icon: <Check className="h-3.5 w-3.5" />, active: "border-green-500 bg-green-500 text-white shadow-green-200 shadow-md", idle: "border-green-200 bg-green-50 text-green-700 hover:bg-green-100" },
             { opt: "no", label: "No", icon: <XIcon className="h-3.5 w-3.5" />, active: "border-red-500 bg-red-500 text-white shadow-red-200 shadow-md", idle: "border-red-200 bg-red-50 text-red-700 hover:bg-red-100" },
-            { opt: "na", label: "N/A", icon: null, active: "border-slate-500 bg-slate-500 text-white shadow-slate-200 shadow-md", idle: "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100" },
+            { opt: "na", label: "N/A", icon: null, active: "border-yellow-500 bg-yellow-500 text-white shadow-yellow-200 shadow-md", idle: "border-yellow-200 bg-yellow-50 text-yellow-700 hover:bg-yellow-100" },
         ].map(({ opt, label, icon, active, idle }) => (
             <button
                 key={opt}
@@ -179,12 +206,21 @@ const ReadOnlyOptionButtons = ({ options = [], value }) => {
                 const active =
                     String(value || "").trim().toLowerCase() ===
                     String(label || "").trim().toLowerCase();
+                const normalizedLabel = String(label).trim().toLowerCase();
+                const activeClasses =
+                    normalizedLabel === "yes"
+                        ? "border-green-500 bg-green-500 text-white shadow-sm"
+                        : normalizedLabel === "no"
+                            ? "border-red-500 bg-red-500 text-white shadow-sm"
+                            : normalizedLabel === "n/a" || normalizedLabel === "na"
+                                ? "border-yellow-500 bg-yellow-500 text-white shadow-sm"
+                                : "border-orange-500 bg-orange-500 text-white shadow-sm";
 
                 return (
                     <span
                         key={label}
                         className={`rounded-lg border px-4 py-2 text-sm font-semibold ${active
-                            ? "border-orange-500 bg-orange-500 text-white shadow-sm"
+                            ? activeClasses
                             : "border-gray-200 bg-gray-50 text-gray-400"
                             }`}
                     >
@@ -195,6 +231,270 @@ const ReadOnlyOptionButtons = ({ options = [], value }) => {
         </div>
     );
 };
+
+
+
+const isResubmittedForReview = (sub) =>
+    Boolean(
+        sub?.is_resubmitted_after_rejection ||
+        sub?.latest_checker_reject_remarks ||
+        sub?.latest_checker_reject_photo_url
+    );
+
+
+const getResubmittedMakerName = (sub) =>
+    String(
+        sub?.latest_maker_name ||
+        sub?.maker_name ||
+        sub?.maker_user_name ||
+        "Maker"
+    ).trim();
+
+
+
+const getPrimarySubmissionForCheckerView = (item) => {
+    const submissions = item?.submissions || [];
+    return submissions[0] || null;
+};
+
+const isCheckerActionableSubmission = (sub) =>
+    String(sub?.status || "").toLowerCase() === "pending_checker";
+
+
+// Filter Component 
+
+const ChecklistFilters = ({
+    filters,
+    setFilters,
+    contractorOptions,
+    typeOptions,
+}) => {
+    const updateFilter = (key, value) => {
+        setFilters((prev) => ({
+            ...prev,
+            [key]: value,
+        }));
+    };
+
+    const clearFilters = () => {
+        setFilters({
+            fromDate: "",
+            toDate: "",
+            contractor: "all",
+            status: "all",
+            type: "all",
+        });
+    };
+
+    return (
+        <div className="mb-6 rounded-xl border bg-card p-4 shadow-sm">
+            <div className="mb-3 flex items-center justify-between gap-3">
+                <h3 className="text-sm font-semibold text-foreground">
+                    Filters
+                </h3>
+
+                <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="rounded-lg border px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted"
+                >
+                    Clear
+                </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div>
+                    <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                        From Date
+                    </label>
+                    <input
+                        type="date"
+                        value={filters.fromDate}
+                        onChange={(e) => updateFilter("fromDate", e.target.value)}
+                        className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                    />
+                </div>
+
+                <div>
+                    <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                        To Date
+                    </label>
+                    <input
+                        type="date"
+                        value={filters.toDate}
+                        onChange={(e) => updateFilter("toDate", e.target.value)}
+                        className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                    />
+                </div>
+
+                <div>
+                    <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                        Contractor
+                    </label>
+                    <select
+                        value={filters.contractor}
+                        onChange={(e) => updateFilter("contractor", e.target.value)}
+                        className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                    >
+                        <option value="all">All Contractors</option>
+                        {contractorOptions.map((name) => (
+                            <option key={name} value={name}>
+                                {name}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+
+                <div>
+                    <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                        Status
+                    </label>
+                    <select
+                        value={filters.status}
+                        onChange={(e) => updateFilter("status", e.target.value)}
+                        className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                    >
+                        <option value="all">All</option>
+                        <option value="rejected">Rejected</option>
+                        <option value="approved">Approved</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                        Type
+                    </label>
+                    <select
+                        value={filters.type}
+                        onChange={(e) => updateFilter("type", e.target.value)}
+                        className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                    >
+                        <option value="all">All Types</option>
+                        {typeOptions.map((title) => (
+                            <option key={title} value={title}>
+                                {title}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+const normalizeFilterValue = (value) =>
+    String(value || "").trim().toLowerCase();
+
+const getChecklistCreatedDate = (item) =>
+    item?.created_at ? String(item.created_at).slice(0, 10) : "";
+
+const getChecklistContractor = (item) =>
+    String(
+        item?.contractor_name ||
+        item?.name_of_contractor ||
+        item?.safety_report_meta?.name_of_contractor ||
+        ""
+    ).trim();
+
+const getChecklistType = (item) =>
+    String(item?.template_title || item?.name || "").trim();
+
+const isApprovedChecklist = (item) =>
+    String(item?.status || "").toLowerCase() === "completed" ||
+    String(item?.review_state?.closed_reason || "").toLowerCase() === "approved";
+
+const isRejectedChecklist = (item) =>
+    String(item?.status || "").toLowerCase() === "closed_rejected" ||
+    Number(item?.maker_rejected_points || 0) > 0;
+
+const applyChecklistFilters = (list, filters) => {
+    return (list || []).filter((item) => {
+        const createdDate = getChecklistCreatedDate(item);
+
+        if (filters.fromDate && (!createdDate || createdDate < filters.fromDate)) {
+            return false;
+        }
+
+        if (filters.toDate && (!createdDate || createdDate > filters.toDate)) {
+            return false;
+        }
+
+        if (
+            filters.contractor !== "all" &&
+            normalizeFilterValue(getChecklistContractor(item)) !==
+            normalizeFilterValue(filters.contractor)
+        ) {
+            return false;
+        }
+
+        if (
+            filters.type !== "all" &&
+            normalizeFilterValue(getChecklistType(item)) !==
+            normalizeFilterValue(filters.type)
+        ) {
+            return false;
+        }
+
+        if (filters.status === "approved" && !isApprovedChecklist(item)) {
+            return false;
+        }
+
+        if (filters.status === "rejected" && !isRejectedChecklist(item)) {
+            return false;
+        }
+
+        return true;
+    });
+};
+
+
+const ReportHeaderInfoCard = ({ detail }) => {
+    const meta =
+        detail?.report_header_meta ||
+        detail?.safety_report_meta ||
+        detail?.report_meta ||
+        {};
+
+    const rows = [
+        ["Format No.", meta.format_no],
+        ["Revision No.", meta.revision_no],
+        ["Issued Date", meta.issued_date],
+        ["Revision Date", meta.revision_date],
+        ["Project", meta.project],
+        ["Inspection Report No.", meta.inspection_report_no],
+        ["Name of Contractor", meta.name_of_contractor],
+        ["Date of Inspection", meta.date_of_inspection],
+        ["Make / Model", meta.make_model],
+        ["Identification No.", meta.identification_no],
+        ["Location", meta.location],
+        ["Name of Operator", meta.name_of_operator],
+    ];
+
+    return (
+        <div className="mb-6 rounded-xl border bg-card p-5 shadow-sm">
+            <h2 className="mb-4 text-sm font-bold text-foreground">
+                Checklist Details
+            </h2>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {rows.map(([label, value]) => (
+                    <div
+                        key={label}
+                        className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2"
+                    >
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                            {label}
+                        </p>
+                        <p className="mt-1 break-words text-sm font-semibold text-foreground">
+                            {String(value || "").trim() || "—"}
+                        </p>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+};
+
 
 // ─────────────────────────────────────────────
 // CheckerDashboard
@@ -223,6 +523,15 @@ export default function CheckerDashboard() {
     const [signaturePurpose, setSignaturePurpose] = useState(null);
 
     const [historyChecklist, setHistoryChecklist] = useState(null);
+    const [readonlyChecklist, setReadonlyChecklist] = useState(null);
+
+    const [filters, setFilters] = useState({
+        fromDate: "",
+        toDate: "",
+        contractor: "all",
+        status: "all",
+        type: "all",
+    });
 
     const sigCanvasRef = useRef(null);
 
@@ -239,41 +548,9 @@ export default function CheckerDashboard() {
             const list = Array.isArray(data) ? data : data?.results ?? [];
             setChecklists(list);
 
-            const checkerInProgress = list.filter(
-                (c) =>
-                    (c.current_assignee_role || "").toUpperCase() === "CHECKER" &&
-                    c.status === "in_progress"
-            );
-            if (!checkerInProgress.length) {
-                setCheckerBucketByChecklist({});
-                return;
-            }
 
-            const details = await Promise.all(
-                checkerInProgress.map(async (c) => {
-                    try {
-                        const dRes = await getSafetyChecklist(c.id);
-                        const detailData = dRes?.data || null;
-                        const allSubs =
-                            (detailData?.items || [])
-                                .flatMap((item) => item.submissions || [])
-                                .filter(Boolean) || [];
-                        const hasReworkPending = allSubs.some(
-                            (s) =>
-                                s.status === "pending_checker" &&
-                                (
-                                    s.is_resubmitted_after_rejection ||
-                                    s.latest_checker_reject_remarks ||
-                                    s.latest_checker_reject_photo_url
-                                )
-                        );
-                        return [c.id, hasReworkPending ? "pending" : "assigned"];
-                    } catch {
-                        return [c.id, "assigned"];
-                    }
-                })
-            );
-            setCheckerBucketByChecklist(Object.fromEntries(details));
+            setCheckerBucketByChecklist({});
+
         } catch (err) {
             const msg = err?.response?.data?.detail || err?.message || "Failed to load checklists.";
             setError(msg);
@@ -297,25 +574,84 @@ export default function CheckerDashboard() {
     }, [userId, projectId]);
 
     // ── derived lists ───────────────────────────────────────────
-    const asChecker = checklists.filter((c) => (c.current_assignee_role || "").toUpperCase() === "CHECKER");
-    const checkerAssigned = asChecker.filter(
-        (c) => c.status === "in_progress" && checkerBucketByChecklist[c.id] !== "pending"
-    );
-    const checkerPending = asChecker.filter(
-        (c) => c.status === "in_progress" && checkerBucketByChecklist[c.id] === "pending"
-    );
-    const checkerCompleted = asChecker.filter((c) => c.status === "completed"   );
+    const statusOf = (c) => String(c.status || "").toLowerCase();
 
-    const pendingCheckerItems =
+    const currentRoleOf = (c) =>
+        String(c.current_assignee_role || "").toUpperCase();
+
+    const rejectedPoints = (c) => Number(c.maker_rejected_points ?? 0);
+
+    const reviewRoundCount = (c) =>
+        Number(c?.review_state?.completed_review_rounds ?? 0);
+
+    const isClosedRejected = (c) => statusOf(c) === "closed_rejected";
+
+    const isFinalChecklist = (c) =>
+        statusOf(c) === "completed" || statusOf(c) === "closed_rejected";
+
+    const isRectificationCycle = (c) =>
+        reviewRoundCount(c) > 0 || rejectedPoints(c) > 0;
+
+    const checkerCanReview = (c) =>
+        statusOf(c) === "in_progress" && currentRoleOf(c) === "CHECKER";
+
+
+    // Pending buckets should NOT be affected by filters.
+    // So use raw checklists here.
+    const checkerAssigned = checklists.filter(
+        (c) =>
+            checkerCanReview(c) &&
+            !isRectificationCycle(c)
+    );
+
+    const checkerPending = checklists.filter(
+        (c) =>
+            statusOf(c) === "in_progress" &&
+            isRectificationCycle(c) &&
+            ["MAKER", "CHECKER"].includes(currentRoleOf(c))
+    );
+
+    // Raw completed list.
+    // Filters apply only here.
+    const checkerCompletedRaw = checklists.filter((c) => isFinalChecklist(c));
+
+    // Filter options should come from completed checklists only.
+    const contractorOptions = Array.from(
+        new Set(checkerCompletedRaw.map(getChecklistContractor).filter(Boolean))
+    ).sort();
+
+    const typeOptions = Array.from(
+        new Set(checkerCompletedRaw.map(getChecklistType).filter(Boolean))
+    ).sort();
+
+    // Final completed list after filters.
+    const checkerCompleted = applyChecklistFilters(
+        checkerCompletedRaw,
+        filters
+    );
+
+    // Approved/Rejected counters are also filtered.
+    const checkerApprovedCount = checkerCompleted.filter(isApprovedChecklist).length;
+
+    const checkerRejectedCount = checkerCompleted.filter(isRejectedChecklist).length;
+
+    // Total should not be filtered if you want total dashboard tracking.
+    // If you want total completed-filtered tracking, use checkerCompleted.length.
+    const checkerTotal =
+        checkerAssigned.length + checkerPending.length + checkerApprovedCount + checkerRejectedCount;
+
+
+    const checkerReviewItems =
         detail?.items
             ?.map((item) => {
-                const sub = (item.submissions || []).find(
-                    (s) => s.status === "pending_checker"
-                );
+                const sub = getPrimarySubmissionForCheckerView(item);
 
                 return sub ? { item, sub } : null;
             })
             .filter(Boolean) ?? [];
+
+
+    const pendingCheckerItems = checkerReviewItems;
 
     // ── navigation ──────────────────────────────────────────────
     const backToDashboard = () => {
@@ -344,7 +680,7 @@ export default function CheckerDashboard() {
             const initial = {};
             (data?.items || []).forEach((item) => {
                 const sub = (item.submissions || []).find(
-                    (s) => s.status === "pending_checker" && s.checker_id == null
+                    (s) => s.status === "pending_checker"
                 );
                 if (sub) initial[sub.id] = null;
             });
@@ -386,16 +722,23 @@ export default function CheckerDashboard() {
     // ── action handlers ─────────────────────────────────────────
 
 
-    const getPendingCheckerRows = () =>
-        (detail?.items || [])
-            .map((item) => {
-                const sub = (item.submissions || []).find(
-                    (s) => s.status === "pending_checker"
-                );
+    const formatChecklistDateTime = (value) => {
+        if (!value) return "";
 
-                return sub ? { item, sub } : null;
-            })
-            .filter(Boolean);
+        const date = new Date(value);
+
+        return date.toLocaleString("en-GB", {
+            day: "2-digit",
+            month: "2-digit",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: true,
+        });
+    };
+
+
+    const getPendingCheckerRows = () => checkerReviewItems;
 
     const handleApproveChecklist = async () => {
         if (!detail) return;
@@ -510,6 +853,45 @@ export default function CheckerDashboard() {
         }
     };
 
+
+    const handleDownloadReport = async (item) => {
+        if (!item?.id) return;
+
+        try {
+            const res = await downloadSafetyReport(item.id, {
+                mode: "download",
+            });
+
+            const blob = res?.data;
+            if (!blob) {
+                showToast("Report file not found.", "error");
+                return;
+            }
+
+            const url = window.URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+            const link = document.createElement("a");
+
+            const safeName = String(item.name || "safety-report")
+                .trim()
+                .replace(/[^\w.-]+/g, "-");
+
+            link.href = url;
+            link.download = `${safeName}-${item.id}.pdf`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+
+            window.URL.revokeObjectURL(url);
+            showToast("Report downloaded", "success");
+        } catch (err) {
+            showToast(
+                err?.response?.data?.detail || err?.message || "Download failed",
+                "error"
+            );
+        }
+    };
+
+
     const handleRejectChecklist = async () => {
         if (!detail) return;
 
@@ -607,16 +989,16 @@ export default function CheckerDashboard() {
                                 <div className="mb-6 rounded-xl border bg-card p-5 shadow-sm">
                                     <h1 className="text-lg font-bold text-foreground sm:text-xl">{detail.name}</h1>
                                     <p className="mt-1 text-sm text-muted-foreground">
-                                        {(detail.items || []).length} questions • Select Yes or No for each item
+                                        {(detail.items || []).length} questions
                                     </p>
                                 </div>
 
-                                <div className="space-y-4">
-                                    {(detail.items || []).map((item, idx) => {
-                                        const sub = (item.submissions || []).find(
+                                <ReportHeaderInfoCard detail={detail} />
 
-                                            (s) => s && s.status === "pending_checker" && s.checker_id == null
-                                        );
+                                <div className="space-y-4">
+                                    {checkerReviewItems.map(({ item, sub }, idx) => {
+                                        // const canAct = isCheckerActionableSubmission(sub);
+                                        const isResubmitted = isResubmittedForReview(sub);
 
                                         const makerComment =
                                             sub.latest_maker_remarks ||
@@ -628,26 +1010,30 @@ export default function CheckerDashboard() {
                                             sub.photo_url ||
                                             "";
 
-                                        if (!sub) return null;
-                                        const isResubmitted = !!sub.is_resubmitted_after_rejection;
                                         return (
-                                            <div key={item.id} className="rounded-xl border bg-card p-5 shadow-sm transition-shadow hover:shadow-md">
+                                            <div
+                                                key={item.id}
+                                                className={`rounded-xl border p-5 shadow-sm transition-shadow hover:shadow-md ${isResubmitted
+                                                    ? "border-yellow-400 bg-yellow-50"
+                                                    : "border-border bg-card"
+                                                    }`}
+                                            >
+                                                {isResubmitted && (
+                                                    <span className="mb-3 inline-flex rounded-full bg-yellow-100 px-3 py-1 text-xs font-semibold text-yellow-800">
+                                                        Re-submitted by {getResubmittedMakerName(sub)}
+                                                    </span>
+                                                )}
+
                                                 <div className="mb-4 flex items-start gap-3">
                                                     <QuestionBadge number={idx + 1} />
                                                     <p className="pt-1 text-sm font-semibold text-foreground sm:text-base">{item.title}</p>
                                                 </div>
 
                                                 <div className="space-y-3">
-                                                    {isResubmitted && (
-                                                        <span className="inline-flex rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
-                                                            Re-submitted by Maker
-                                                        </span>
-                                                    )}
-
                                                     <div>
-                                                        <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+                                                        {/* <p className="mb-1.5 text-xs font-medium text-muted-foreground">
                                                             Maker Answer
-                                                        </p>
+                                                        </p> */}
 
                                                         <ReadOnlyOptionButtons
                                                             options={item.options}
@@ -679,15 +1065,18 @@ export default function CheckerDashboard() {
                                                         </label>
 
                                                         <textarea
-                                                            rows={2}
+                                                            rows={1}
                                                             value={checkerComments[sub.id] || ""}
-                                                            onChange={(e) =>
+                                                            onChange={(e) => {
                                                                 setCheckerComments((prev) => ({
                                                                     ...prev,
                                                                     [sub.id]: e.target.value,
-                                                                }))
-                                                            }
-                                                            className="w-full rounded-lg border border-border bg-muted/30 p-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/50 focus:outline-none focus:ring-2 focus-primary/20"
+                                                                }));
+
+                                                                autoResizeTextarea(e.target);
+                                                            }}
+                                                            onInput={(e) => autoResizeTextarea(e.target)}
+                                                            className="min-h-[42px] w-full resize-none overflow-hidden rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
                                                             placeholder="Add comment if you want to reject this question..."
                                                         />
                                                     </div>
@@ -705,6 +1094,12 @@ export default function CheckerDashboard() {
                                                                 [sub.id]: file,
                                                             }));
                                                         }}
+                                                        onRemove={() =>
+                                                            setReviewerMedia((prev) => ({
+                                                                ...prev,
+                                                                [sub.id]: undefined,
+                                                            }))
+                                                        }
                                                     />
                                                 </div>
                                             </div>
@@ -745,19 +1140,23 @@ export default function CheckerDashboard() {
                                 <div className="mb-6 flex items-center justify-between rounded-xl border bg-card p-5 shadow-sm">
                                     <div>
                                         <p className="text-base font-bold text-foreground sm:text-lg">{detail.name}</p>
-                                        <p className="text-sm text-muted-foreground">{pendingCheckerItems.length} item(s) to verify</p>
+                                        <p className="text-sm text-muted-foreground">{checkerReviewItems.length} item(s) to verify</p>
                                     </div>
                                     <span className="rounded-full bg-orange-100 px-3 py-1 text-xs font-semibold text-orange-600">
                                         Fix Submitted
                                     </span>
                                 </div>
 
+                                <ReportHeaderInfoCard detail={detail} />
+
                                 <div className="space-y-4">
-                                    {pendingCheckerItems.length === 0 ? (
-                                        <p className="py-8 text-center text-sm text-muted-foreground">No items pending verification.</p>
+                                    {checkerReviewItems.length === 0 ? (
+                                        <p className="py-8 text-center text-sm text-muted-foreground">
+                                            No items found for verification.
+                                        </p>
                                     ) : (
-                                        pendingCheckerItems.map(({ item, sub }, idx) => {
-                                            const isResubmitted = !!sub.is_resubmitted_after_rejection;
+                                        checkerReviewItems.map(({ item, sub }, idx) => {
+                                            const isResubmitted = isResubmittedForReview(sub);
 
                                             const makerComment =
                                                 sub.latest_maker_remarks ||
@@ -770,23 +1169,29 @@ export default function CheckerDashboard() {
                                                 "";
 
                                             return (
-                                                <div key={sub.id} className="rounded-xl border bg-card p-5 shadow-sm transition-shadow hover:shadow-md">
+                                                <div
+                                                    key={sub.id}
+                                                    className={`rounded-xl border p-5 shadow-sm transition-shadow hover:shadow-md ${isResubmitted
+                                                        ? "border-yellow-400 bg-yellow-50"
+                                                        : "border-border bg-card"
+                                                        }`}
+                                                >
+                                                    {isResubmitted && (
+                                                        <span className="mb-3 inline-flex rounded-full bg-yellow-100 px-3 py-1 text-xs font-semibold text-yellow-800">
+                                                            Re-submitted by {getResubmittedMakerName(sub)}
+                                                        </span>
+                                                    )}
+
                                                     <div className="mb-4 flex items-start gap-3">
                                                         <QuestionBadge number={idx + 1} />
                                                         <p className="pt-1 text-sm font-semibold text-foreground sm:text-base">{item.title}</p>
                                                     </div>
 
                                                     <div className="space-y-3">
-                                                        {isResubmitted && (
-                                                            <span className="inline-flex rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
-                                                                Re-submitted by Maker
-                                                            </span>
-                                                        )}
-
                                                         <div>
-                                                            <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+                                                            {/* <p className="mb-1.5 text-xs font-medium text-muted-foreground">
                                                                 Maker Answer
-                                                            </p>
+                                                            </p> */}
 
                                                             <ReadOnlyOptionButtons
                                                                 options={item.options}
@@ -839,15 +1244,18 @@ export default function CheckerDashboard() {
                                                             </label>
 
                                                             <textarea
-                                                                rows={2}
+                                                                rows={1}
                                                                 value={checkerComments[sub.id] || ""}
-                                                                onChange={(e) =>
+                                                                onChange={(e) => {
                                                                     setCheckerComments((prev) => ({
                                                                         ...prev,
                                                                         [sub.id]: e.target.value,
-                                                                    }))
-                                                                }
-                                                                className="w-full rounded-lg border border-border bg-muted/30 p-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/50 focus:outline-none focus:ring-2 focus-primary/20"
+                                                                    }));
+
+                                                                    autoResizeTextarea(e.target);
+                                                                }}
+                                                                onInput={(e) => autoResizeTextarea(e.target)}
+                                                                className="min-h-[42px] w-full resize-none overflow-hidden rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
                                                                 placeholder="Add comment if you want to reject this question..."
                                                             />
                                                         </div>
@@ -865,6 +1273,12 @@ export default function CheckerDashboard() {
                                                                     [sub.id]: file,
                                                                 }));
                                                             }}
+                                                            onRemove={() =>
+                                                                setReviewerMedia((prev) => ({
+                                                                    ...prev,
+                                                                    [sub.id]: undefined,
+                                                                }))
+                                                            }
                                                         />
                                                     </div>
                                                 </div>
@@ -908,18 +1322,49 @@ export default function CheckerDashboard() {
                                         <ClipboardCheck className="h-5 w-5 text-orange-500" />
                                     </div>
                                     <div>
-                                        <h1 className="text-xl font-bold text-foreground sm:text-2xl">Checker Dashboard</h1>
-                                        <p className="text-sm text-muted-foreground">Manage your inspections</p>
+                                        <h1 className="text-xl font-bold text-foreground sm:text-2xl">Safety Checklist Dashboard</h1>
+                                        {/* <p className="text-sm text-muted-foreground">Manage your inspections</p> */}
                                     </div>
                                 </div>
 
                                 {/* Counter cards */}
                                 <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
                                     {[
-                                        { key: "assigned", label: "Assigned", icon: <Clock className="h-3.5 w-3.5" />, color: "hsl(35, 90%, 50%)", count: checkerAssigned.length },
-                                        { key: "pending", label: "Pending", icon: <Eye className="h-3.5 w-3.5" />, color: "hsl(280, 70%, 50%)", count: checkerPending.length },
-                                        { key: "completed", label: "Completed", icon: <CheckCircle className="h-3.5 w-3.5" />, color: "hsl(145, 65%, 42%)", count: checkerCompleted.length },
-                                        { key: "total", label: "Total", icon: <CalendarDays className="h-3.5 w-3.5" />, color: "hsl(220, 70%, 50%)", count: asChecker.length },
+                                        {
+                                            key: "pending for review",
+                                            label: "Pending for Review",
+                                            icon: <Clock className="h-3.5 w-3.5" />,
+                                            color: "hsl(35, 90%, 50%)",
+                                            count: checkerAssigned.length,
+                                        },
+                                        {
+                                            key: "pending for rectification",
+                                            label: "Pending for rectification",
+                                            icon: <Eye className="h-3.5 w-3.5" />,
+                                            color: "hsl(280, 70%, 50%)",
+                                            count: checkerPending.length,
+                                        },
+                                        {
+                                            key: "approved",
+                                            label: "Approved",
+                                            icon: <CheckCircle className="h-3.5 w-3.5" />,
+                                            color: "hsl(145, 65%, 42%)",
+                                            count: checkerApprovedCount,
+                                        },
+                                        {
+                                            key: "rejected",
+                                            label: "Rejected",
+                                            icon: <CircleAlert className="h-3.5 w-3.5" />,
+                                            color: "hsl(0, 75%, 55%)",
+                                            count: checkerRejectedCount,
+                                        },
+                                        {
+                                            key: "total",
+                                            label: "Total",
+                                            icon: <ClipboardList className="h-3.5 w-3.5" />,
+                                            color: "hsl(263, 83%, 53%)",
+                                            count: checkerTotal,
+                                        },
                                     ].map(({ key, label, icon, color, count }) => (
                                         <div key={key} className="rounded-xl border bg-card p-4 shadow-sm">
                                             <div className="mb-1 flex items-center gap-1.5" style={{ color }}>
@@ -931,11 +1376,15 @@ export default function CheckerDashboard() {
                                     ))}
                                 </div>
 
+
+
+
+
                                 {/* Assigned Inspections */}
                                 <div className="mb-6">
                                     <div className="mb-2 flex items-center gap-2">
                                         <Clock className="h-4 w-4 text-muted-foreground" />
-                                        <h2 className="text-sm font-semibold text-foreground sm:text-base">Assigned Inspections</h2>
+                                        <h2 className="text-sm font-semibold text-foreground sm:text-base" style={{ color: "hsl(35, 90%, 50%)" }} >Pending for Review</h2>
                                         <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{checkerAssigned.length}</span>
                                     </div>
                                     <div className="rounded-xl border bg-card shadow-sm">
@@ -947,16 +1396,16 @@ export default function CheckerDashboard() {
                                                     <div>
                                                         <p className="font-medium text-foreground">{item.name}</p>
                                                         <p className="text-xs text-muted-foreground">
-                                                            {item.created_at ? new Date(item.created_at).toLocaleDateString() : ""}
+                                                            {item.created_at ? formatChecklistDateTime(item.created_at) : ""}
                                                         </p>
                                                     </div>
                                                     <div className="flex items-center gap-3">
                                                         <span className="inline-flex items-center rounded-full bg-orange-100 px-3 py-1 text-xs font-medium text-orange-500">
-                                                            assigned
+                                                            Pending for Review
                                                         </span>
                                                         <button type="button" onClick={() => openAssignedInspection(item)}
                                                             className="rounded-lg bg-gradient-to-r from-orange-400 to-orange-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:shadow-md">
-                                                            Start Inspection
+                                                            Review Checklist
                                                         </button>
                                                     </div>
                                                 </div>
@@ -969,36 +1418,77 @@ export default function CheckerDashboard() {
                                 <div className="mb-6">
                                     <div className="mb-2 flex items-center gap-2">
                                         <Eye className="h-4 w-4 text-muted-foreground" />
-                                        <h2 className="text-sm font-semibold text-foreground sm:text-base">Pending Verification</h2>
+                                        <h2 className="text-sm font-semibold text-foreground sm:text-base" style={{ color: "hsl(280, 70%, 50%)" }} >Pending for Rectification</h2>
                                         <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{checkerPending.length}</span>
                                     </div>
                                     <div className="rounded-xl border bg-card shadow-sm">
                                         {checkerPending.length === 0 ? (
                                             <p className="p-4 text-sm text-muted-foreground">No items</p>
                                         ) : (
-                                            checkerPending.map((item) => (
-                                                <div key={item.id} className="flex flex-col gap-2 border-b border-border/50 p-4 last:border-0 sm:flex-row sm:items-center sm:justify-between">
-                                                    <div>
-                                                        <p className="font-medium text-foreground">{item.name}</p>
-                                                        <p className="text-xs text-muted-foreground">
-                                                            {item.created_at ? new Date(item.created_at).toLocaleDateString() : ""}
-                                                        </p>
+                                            checkerPending.map((item) => {
+                                                const canReview = checkerCanReview(item);
+
+                                                return (
+                                                    <div
+                                                        key={item.id}
+                                                        className="flex flex-col gap-2 border-b border-border/50 p-4 last:border-0 sm:flex-row sm:items-center sm:justify-between"
+                                                    >
+                                                        <div>
+                                                            <p className="font-medium text-foreground">{item.name}</p>
+                                                            <p className="text-xs text-muted-foreground">
+                                                                {item.created_at ? formatChecklistDateTime(item.created_at) : ""}
+                                                            </p>
+                                                        </div>
+
+                                                        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                                                            <span
+                                                                className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ${canReview
+                                                                    ? "bg-purple-100 text-purple-700"
+                                                                    : "bg-orange-100 text-blue-700"
+                                                                    }`}
+                                                            >
+                                                                {canReview ? "Pending Rectification" : "Rectifying"}
+                                                            </span>
+
+                                                            {canReview ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => openPendingVerification(item)}
+                                                                    className="rounded-lg border bg-card bg-gradient-to-r from-orange-400 to-orange-500 px-3 py-1.5 text-xs text-white font-medium text-foreground transition-colors hover:shadow-md"
+                                                                >
+                                                                    Review Rectifications
+                                                                </button>
+                                                            ) : (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setReadonlyChecklist(item)}
+                                                                    className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                                                                >
+                                                                    View
+                                                                </button>
+                                                            )}
+                                                        </div>
                                                     </div>
-                                                    <button type="button" onClick={() => openPendingVerification(item)}
-                                                        className="rounded-lg border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted">
-                                                        Review Fixes
-                                                    </button>
-                                                </div>
-                                            ))
+                                                );
+                                            })
                                         )}
                                     </div>
                                 </div>
+
+
+                                <ChecklistFilters
+                                    filters={filters}
+                                    setFilters={setFilters}
+                                    contractorOptions={contractorOptions}
+                                    typeOptions={typeOptions}
+                                />
+
 
                                 {/* Completed Inspections */}
                                 <div className="mb-6">
                                     <div className="mb-2 flex items-center gap-2">
                                         <CheckCircle className="h-4 w-4 text-muted-foreground" />
-                                        <h2 className="text-sm font-semibold text-foreground sm:text-base">Completed Inspections</h2>
+                                        <h2 className="text-sm font-semibold text-foreground sm:text-base" style={{ color: "hsl(145, 65%, 42%)" }}>Completed Inspections</h2>
                                         <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{checkerCompleted.length}</span>
                                     </div>
                                     <div className="rounded-xl border bg-card shadow-sm">
@@ -1010,16 +1500,39 @@ export default function CheckerDashboard() {
                                                     <div>
                                                         <p className="font-medium text-foreground">{item.name}</p>
                                                         <p className="text-xs text-muted-foreground">
-                                                            {item.created_at ? new Date(item.created_at).toLocaleDateString() : ""}
+                                                            {item.created_at ? formatChecklistDateTime(item.created_at) : ""}
                                                         </p>
                                                     </div>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setHistoryChecklist(item)}
-                                                        className="rounded-lg border border-green-200 bg-green-50 px-3 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-100"
-                                                    >
-                                                        View History
-                                                    </button>
+
+                                                    <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+                                                        <span
+                                                            className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ${isClosedRejected(item)
+                                                                ? "bg-red-100 text-red-700"
+                                                                : "bg-green-100 text-green-700"
+                                                                }`}
+                                                        >
+                                                            {isClosedRejected(item) ? "Rejected" : "Approved"}
+                                                        </span>
+
+                                                        <button
+                                                            type="button"
+                                                            title="View History"
+                                                            onClick={() => setHistoryChecklist(item)}
+                                                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-700 transition-colors hover:bg-blue-100"
+                                                        >
+                                                            <Eye className="h-4 w-4" />
+                                                        </button>
+
+                                                        <button
+                                                            type="button"
+                                                            title="Download Report"
+                                                            onClick={() => handleDownloadReport(item)}
+                                                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-green-200 bg-green-50 text-green-700 transition-colors hover:bg-green-100"
+                                                        >
+                                                            <Download className="h-4 w-4" />
+                                                        </button>
+                                                    </div>
+
                                                 </div>
                                             ))
                                         )}
@@ -1029,6 +1542,12 @@ export default function CheckerDashboard() {
                         )}
                     </>
                 )}
+
+                <SafetyChecklistReadonlyModal
+                    open={!!readonlyChecklist}
+                    checklistId={readonlyChecklist?.id}
+                    onClose={() => setReadonlyChecklist(null)}
+                />
 
                 <SafetyChecklistHistoryModal
                     open={!!historyChecklist}

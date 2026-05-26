@@ -17,6 +17,7 @@ import {
   uploadDmsFile,
   getDmsFileOpenLink,
   deleteFolder,
+  deleteDmsFile,
   listDmsDrafts,
   getProjectsForCurrentUser,
   getProjectsByOrgOwnership,
@@ -888,6 +889,30 @@ function DocumentManager() {
       handleApiError(err, "delete folder", { toast: true });
     }
   };
+
+
+  const handleDeleteFile = async (file) => {
+    if (!file?.id) return;
+
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${file.name}" file?`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setApiError("");
+
+      await deleteDmsFile(file.id);
+
+      toast.success("File deleted successfully");
+
+      await refreshData();
+    } catch (err) {
+      handleApiError(err, "delete file", { toast: true });
+    }
+  };
+
 
   const handleSubmitFolder = async () => {
     if (!folderName.trim()) return;
@@ -2658,7 +2683,23 @@ function DocumentManager() {
                           {formatDate(file.uploaded_at || file.created_at || file.createdAt)}
                         </td>
                         <td className="px-4 py-3 text-gray-500">{formatSize(file.size || file.file_size)}</td>
-                        {canEditFolders && <td className="px-4 py-3 text-gray-500">-</td>}
+                        {canEditFolders && (
+                          <td className="px-4 py-3 text-gray-500">
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteFile(file);
+                                }}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-red-200 bg-red-50 text-red-600 hover:bg-red-100"
+                                title="Delete file"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     ))}
                     {folders.length === 0 && docs.length === 0 && files.length === 0 && (

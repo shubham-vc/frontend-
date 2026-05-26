@@ -133,7 +133,7 @@ const ViewReport = () => {
                 </div>
 
 
-                {meta && (
+                {/* {meta && (
                     <div className="mb-4 grid grid-cols-1 gap-3 rounded-xl border border-border bg-background p-4 sm:grid-cols-2">
                         <div>
                             <label className="mb-1 block text-xs font-medium text-muted-foreground">
@@ -224,7 +224,7 @@ const ViewReport = () => {
                             {saving ? "Saving..." : "Changes auto-save when you leave a field."}
                         </div>
                     </div>
-                )}
+                )} */}
 
 
                 {/* Content */}

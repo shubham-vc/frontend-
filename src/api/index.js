@@ -879,6 +879,15 @@ export const getSafetyChecklistHistory = (id, params = {}) =>
     headers: { "Content-Type": "application/json" },
   });
 
+
+export const listContractorNamesByOrg = (orgId, projectId) =>
+  axiosInstance.get("/contractors/", {
+    params: {
+      org_id: orgId,
+      project_id: projectId,
+    },
+    headers: { "Content-Type": "application/json" },
+  });
 // ###################################################################################################
 
 const resolveMediaUrl = (path) => {

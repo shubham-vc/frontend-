@@ -576,7 +576,7 @@ function Header() {
               Safety
             </NavLink>
           )}
-
+  
           {/* 🔹 Safety inspection (ONLY USERS) */}
           {showSafetyForUserOnly && (
             <NavLink
@@ -589,7 +589,7 @@ function Header() {
             </NavLink>
           )}
 
-          {showSafetyForUserOnly && (
+          {/* {showSafetyForUserOnly && (
             <NavLink
               to="/safety"
               className="font-medium flex items-center gap-1"
@@ -598,7 +598,7 @@ function Header() {
             >
               Safety
             </NavLink>
-          )}
+          )} */}
 
           <NavLink
             to="/privacy"

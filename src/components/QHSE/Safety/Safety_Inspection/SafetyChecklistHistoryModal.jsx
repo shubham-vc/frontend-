@@ -3,133 +3,484 @@ import {
     X,
     Clock,
     Image as ImageIcon,
-    User,
     CheckCircle,
     AlertTriangle,
     ChevronDown,
-    ChevronRight,
+    ChevronUp,
+    User,
+    ShieldCheck,
+    Wrench,
+    MessageSquare,
+    Camera,
+    RotateCcw,
 } from "lucide-react";
-// import { getSafetyChecklistHistory } from "../../../../../../api";
 import { getSafetyChecklistHistory } from "../../../../api";
-// import { showToast } from "../../../../../../utils/toast";
 import { showToast } from "../../../../utils/toast";
+
+// ─── Helpers ─────────────────────────────────────────────────
 
 const resolveMediaUrl = (path) => {
     if (!path) return null;
     if (path.startsWith("http://") || path.startsWith("https://")) return path;
-
     const base =
         window.location.hostname === "127.0.0.1" ||
             window.location.hostname === "localhost"
             ? "http://127.0.0.1:8001"
-            : "https://konstruct.world/checklist";
-
+            : "https://konstruct.world/checklists";
     const clean = path.startsWith("/") ? path : `/${path}`;
     return `${base}${clean}`;
 };
 
-const PhotoLink = ({ url, label }) => {
-    const finalUrl = resolveMediaUrl(url);
+const formatDate = (dateStr) => {
+    if (!dateStr) return null;
+    try {
+        return new Date(dateStr).toLocaleString(undefined, {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+        });
+    } catch {
+        return null;
+    }
+};
 
-    if (!finalUrl) {
+/**
+ * Builds a deduplicated, chronological thread for a single item_id.
+ *
+ * Problem: carried_forward questions repeat the same maker/checker objects
+ * across multiple attempts (same `id`). We deduplicate by entry `id` so each
+ * actual log record appears exactly once.
+ *
+ * Output: array of thread entries sorted by created_at ascending.
+ * Each entry: { role, id, roundNo, actorName, action, answer, comment, photoUrl, date }
+ */
+const buildThread = (attempts, itemId) => {
+    const seenIds = new Set();
+    const entries = [];
+
+    (attempts || []).forEach((attempt) => {
+        const row = (attempt.questions || []).find((q) => q.item_id === itemId);
+        if (!row) return;
+
+        const maker = row.maker;
+        const checker = row.checker;
+
+        if (maker && !seenIds.has(`maker-${maker.id}`)) {
+            seenIds.add(`maker-${maker.id}`);
+            entries.push({
+                role: "maker",
+                id: maker.id,
+                roundNo: maker.round_no,
+                actorName: maker.actor_name || "",
+                action: maker.action || "",
+                answer: maker.answer || "",
+                comment: maker.remarks || "",
+                photoUrl: maker.photo_url || "",
+                date: maker.created_at || "",
+            });
+        }
+
+        if (checker && !seenIds.has(`checker-${checker.id}`)) {
+            seenIds.add(`checker-${checker.id}`);
+            entries.push({
+                role: "checker",
+                id: checker.id,
+                roundNo: checker.round_no,
+                actorName: checker.actor_name || "",
+                action: checker.action || "",
+                answer: checker.action || "", // checkers use action as their "answer"
+                comment: checker.remarks || "",
+                photoUrl: checker.photo_url || "",
+                date: checker.created_at || "",
+            });
+        }
+    });
+
+    // Sort by date ascending (they should already be, but enforce it)
+    entries.sort((a, b) => new Date(a.date) - new Date(b.date));
+
+    return entries;
+};
+
+/**
+ * Gets the final status of a question from the last attempt that mentions it.
+ * Returns: "approved" | "rejected" | "pending" | null
+ */
+const getQuestionFinalStatus = (attempts, itemId) => {
+    for (let i = attempts.length - 1; i >= 0; i--) {
+        const row = (attempts[i].questions || []).find((q) => q.item_id === itemId);
+        if (!row) continue;
+
+        const status = String(row.status || "").toLowerCase();
+        const checkerAction = String(row.checker?.action || "").toUpperCase();
+
+        if (
+            status === "completed" ||
+            status === "approved" ||
+            checkerAction === "APPROVED"
+        ) {
+            return "approved";
+        }
+
+        if (
+            status.includes("reject") ||
+            checkerAction === "REJECTED"
+        ) {
+            return "rejected";
+        }
+
+        if (
+            status === "pending_checker" ||
+            status === "pending_supervisor" ||
+            status === "pending_for_maker" ||
+            status === "created"
+        ) {
+            return "pending";
+        }
+
+        return null;
+    }
+
+    return null;
+};
+
+// ─── Small UI pieces ──────────────────────────────────────────
+
+const AnswerPill = ({ answer }) => {
+    if (!answer) return null;
+    const norm = String(answer).trim().toLowerCase();
+    const cls =
+        norm === "yes"
+            ? "bg-green-100 text-green-700"
+            : norm === "no"
+                ? "bg-red-100 text-red-700"
+                : norm === "n/a" || norm === "na"
+                    ? "bg-yellow-100 text-yellow-700"
+                    : "bg-orange-100 text-orange-700";
+    return (
+        <span className={`inline-flex items-center rounded-full px-3 py-0.5 text-xs font-bold ${cls}`}>
+            {answer}
+        </span>
+    );
+};
+
+const ActionBadge = ({ action }) => {
+    const norm = String(action || "").toUpperCase();
+    if (norm === "REJECTED") {
         return (
-            <span className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs text-gray-400">
-                <ImageIcon className="h-3.5 w-3.5" />
-                No photo
+            <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-0.5 text-[11px] font-semibold text-red-700">
+                <AlertTriangle className="h-3 w-3" />
+                Rejected
             </span>
         );
     }
+    if (norm === "REWORK_SUBMITTED") {
+        return (
+            <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-2.5 py-0.5 text-[11px] font-semibold text-purple-700">
+                <RotateCcw className="h-3 w-3" />
+                Rework
+            </span>
+        );
+    }
+    if (norm === "APPROVED") {
+        return (
+            <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-0.5 text-[11px] font-semibold text-green-700">
+                <CheckCircle className="h-3 w-3" />
+                Approved
+            </span>
+        );
+    }
+    // SUBMITTED or anything else
+    return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-orange-100 px-2.5 py-0.5 text-[11px] font-semibold text-orange-700">
+            Submitted
+        </span>
+    );
+};
 
+const PhotoChip = ({ url, label }) => {
+    const finalUrl = resolveMediaUrl(url);
+    if (!finalUrl) return null;
     return (
         <a
             href={finalUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100"
         >
-            <ImageIcon className="h-3.5 w-3.5" />
+            <Camera className="h-3.5 w-3.5" />
             {label}
         </a>
     );
 };
 
-const AttemptBadge = ({ status }) => {
+const StatusPill = ({ status }) => {
     if (status === "approved") {
         return (
-            <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-700">
                 <CheckCircle className="h-3.5 w-3.5" />
                 Approved
             </span>
         );
     }
-
     if (status === "rejected") {
         return (
-            <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-700">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700">
                 <AlertTriangle className="h-3.5 w-3.5" />
                 Rejected
             </span>
         );
     }
+    if (status === "pending") {
+        return (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-700">
+                <Clock className="h-3.5 w-3.5" />
+                Pending
+            </span>
+        );
+    }
+    return null;
+};
+
+// ─── Thread Entry ─────────────────────────────────────────────
+
+/**
+ * One bubble in the conversation thread.
+ * Maker → left-aligned (orange), Checker → right-aligned (blue).
+ *
+ * Always rendered for maker entries (we need to show the answer even if no
+ * comment/photo). For checker entries, only rendered if there's a comment,
+ * photo, or a non-trivial action.
+ */
+const ThreadEntry = ({ entry }) => {
+    const { role, roundNo, actorName, action, answer, comment, photoUrl, date } = entry;
+
+    const isMaker = role === "maker";
+    const hasComment = Boolean(comment?.trim());
+    const hasPhoto = Boolean(photoUrl);
+    const hasAnswer = Boolean(answer?.trim());
+
+    // For checker: skip if truly nothing to show
+    if (!isMaker && !hasComment && !hasPhoto) return null;
 
     return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
-            <Clock className="h-3.5 w-3.5" />
-            Pending Review
-        </span>
+        <div className={`flex gap-2.5 ${isMaker ? "flex-row" : "flex-row-reverse"}`}>
+            {/* Avatar */}
+            <div
+                className={`mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-sm ${isMaker
+                    ? "bg-gradient-to-br from-orange-400 to-orange-600"
+                    : "bg-gradient-to-br from-blue-500 to-blue-700"
+                    }`}
+            >
+                {isMaker ? (
+                    <User className="h-4 w-4 text-white" />
+                ) : (
+                    <ShieldCheck className="h-4 w-4 text-white" />
+                )}
+            </div>
+
+            {/* Content */}
+            <div className={`flex min-w-0 max-w-[80%] flex-col ${isMaker ? "items-start" : "items-end"}`}>
+
+                {/* Meta row */}
+                <div className={`mb-1.5 flex flex-wrap items-center gap-1.5 ${isMaker ? "" : "flex-row-reverse"}`}>
+                    <span className={`text-xs font-semibold ${isMaker ? "text-orange-700" : "text-blue-700"}`}>
+                        {isMaker ? "Maker" : "Checker"}
+                        {actorName ? ` · ${actorName}` : ""}
+                    </span>
+                    {roundNo && (
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            Round {roundNo}
+                        </span>
+                    )}
+                    <ActionBadge action={action} />
+                </div>
+
+                {/* Bubble */}
+                <div
+                    className={`w-full rounded-2xl border px-4 py-3 shadow-sm ${isMaker
+                        ? "rounded-tl-sm border-orange-100 bg-orange-50/70"
+                        : "rounded-tr-sm border-blue-100 bg-blue-50/70"
+                        }`}
+                >
+                    {/* Answer pill — always show for maker, show checker's action if meaningful */}
+                    {isMaker && hasAnswer && (
+                        <div className="mb-2">
+                            <AnswerPill answer={answer} />
+                        </div>
+                    )}
+
+                    {/* Comment */}
+                    {hasComment && (
+                        <p className="text-sm leading-relaxed text-foreground">{comment}</p>
+                    )}
+
+                    {/* Photo */}
+                    {hasPhoto && (
+                        <div className={hasComment ? "mt-2.5" : ""}>
+                            <PhotoChip
+                                url={photoUrl}
+                                label={isMaker ? "View Maker Photo" : "View Checker Photo"}
+                            />
+                        </div>
+                    )}
+                </div>
+
+                {/* Date — below bubble */}
+                {date && (
+                    <p className="mt-1 text-[10px] text-muted-foreground">
+                        {formatDate(date)}
+                    </p>
+                )}
+            </div>
+        </div>
     );
 };
 
-const TextValue = ({ label, value }) => (
-    <p>
-        <span className="font-semibold">{label}:</span>{" "}
-        <span className={value ? "text-gray-800" : "text-gray-400"}>
-            {value || "-"}
-        </span>
-    </p>
-);
+// ─── Question Card ────────────────────────────────────────────
+
+const QuestionCard = ({ index, itemId, question, attempts, defaultOpen }) => {
+    const [open, setOpen] = useState(defaultOpen ?? false);
+
+    const thread = buildThread(attempts, itemId);
+    const finalStatus = getQuestionFinalStatus(attempts, itemId);
+
+    // Count visible entries (maker always counts, checker only if has content)
+    const visibleCount = thread.filter((e) => {
+        if (e.role === "maker") return true; // always show maker (has at least answer)
+        return Boolean(e.comment?.trim()) || Boolean(e.photoUrl);
+    }).length;
+
+    return (
+        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm transition-shadow hover:shadow-md">
+
+            {/* ── Card header (always visible) ── */}
+            <button
+                type="button"
+                onClick={() => setOpen((v) => !v)}
+                className="flex w-full items-start gap-3 px-5 py-4 text-left transition-colors hover:bg-muted/30"
+            >
+                {/* Number badge */}
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-orange-400 to-orange-600 text-xs font-bold text-white shadow-sm">
+                    {index}
+                </span>
+
+                <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold leading-snug text-foreground sm:text-base">
+                        {question}
+                    </p>
+
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {finalStatus && <StatusPill status={finalStatus} />}
+
+                        {visibleCount > 0 && (
+                            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                                <MessageSquare className="h-3 w-3" />
+                                {visibleCount} response{visibleCount !== 1 ? "s" : ""}
+                            </span>
+                        )}
+                    </div>
+                </div>
+
+                <span className="mt-1 shrink-0 text-muted-foreground">
+                    {open ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </span>
+            </button>
+
+            {/* ── Thread (expanded) ── */}
+            {open && (
+                <div className="border-t border-border/50 bg-muted/10 px-5 py-4">
+                    {visibleCount === 0 ? (
+                        <p className="py-4 text-center text-xs text-muted-foreground">
+                            No responses recorded yet.
+                        </p>
+                    ) : (
+                        <div className="space-y-5">
+                            {thread.map((entry, i) => (
+                                <ThreadEntry
+                                    key={`${entry.role}-${entry.id}-${i}`}
+                                    entry={entry}
+                                />
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+};
+
+
+const ReportHeaderInfoCard = ({ checklist }) => {
+    const meta = checklist?.report_header_meta || {};
+
+    const rows = [
+        ["Format No.", meta.format_no],
+        ["Revision No.", meta.revision_no],
+        ["Issued Date", meta.issued_date],
+        ["Revision Date", meta.revision_date],
+        ["Project", meta.project],
+        ["Inspection Report No.", meta.inspection_report_no],
+        ["Name of Contractor", meta.name_of_contractor],
+        ["Date of Inspection", meta.date_of_inspection],
+        ["Make / Model", meta.make_model],
+        ["Identification No.", meta.identification_no],
+        ["Location", meta.location],
+        ["Name of Operator", meta.name_of_operator],
+    ];
+
+    return (
+        <div className="mb-5 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+            <div className="mb-3">
+                <h3 className="text-sm font-bold text-gray-900">
+                    Report Header Details
+                </h3>
+                <p className="mt-1 text-xs text-gray-500">
+                    Read-only details for this checklist report.
+                </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {rows.map(([label, value]) => (
+                    <div
+                        key={label}
+                        className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2"
+                    >
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                            {label}
+                        </p>
+                        <p className="mt-1 break-words text-sm font-semibold text-gray-900">
+                            {String(value || "").trim() || "—"}
+                        </p>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+};
+
+
+// ─── Main Modal ───────────────────────────────────────────────
 
 function SafetyChecklistHistoryModal({ open, onClose, checklistId, title }) {
     const [loading, setLoading] = useState(false);
     const [history, setHistory] = useState(null);
-
-    const [expandedAttempts, setExpandedAttempts] = useState({});
-    const [expandedQuestions, setExpandedQuestions] = useState({});
+    const [expandKey, setExpandKey] = useState(0);
+    const [defaultOpenAll, setDefaultOpenAll] = useState(false);
 
     useEffect(() => {
         if (!open || !checklistId) return;
-
         let alive = true;
 
         const loadHistory = async () => {
             setLoading(true);
-
+            setHistory(null);
             try {
                 const res = await getSafetyChecklistHistory(checklistId);
                 if (!alive) return;
-
-                const data = res?.data || null;
-                setHistory(data);
-
-                const attempts = data?.attempts || [];
-
-                // Open latest attempt by default.
-                if (attempts.length) {
-                    const latestAttempt = attempts[attempts.length - 1];
-
-                    setExpandedAttempts({
-                        [latestAttempt.attempt_no]: true,
-                    });
-
-                    // Open first question of latest attempt by default.
-                    const firstQuestion = latestAttempt.questions?.[0];
-
-                    if (firstQuestion) {
-                        setExpandedQuestions({
-                            [`${latestAttempt.attempt_no}-${firstQuestion.item_id}`]: true,
-                        });
-                    }
-                }
+                setHistory(res?.data || null);
             } catch (err) {
                 showToast(
                     err?.response?.data?.detail || "Failed to load checklist history.",
@@ -141,307 +492,173 @@ function SafetyChecklistHistoryModal({ open, onClose, checklistId, title }) {
         };
 
         loadHistory();
-
-        return () => {
-            alive = false;
-        };
+        return () => { alive = false; };
     }, [open, checklistId]);
 
     if (!open) return null;
 
     const attempts = history?.attempts || [];
+    const checklist = history?.checklist || {};
 
-    const toggleAttempt = (attemptNo) => {
-        setExpandedAttempts((prev) => ({
-            ...prev,
-            [attemptNo]: !prev[attemptNo],
-        }));
-    };
-
-    const toggleQuestion = (attemptNo, itemId) => {
-        const key = `${attemptNo}-${itemId}`;
-
-        setExpandedQuestions((prev) => ({
-            ...prev,
-            [key]: !prev[key],
-        }));
-    };
-
-    const expandAllAttempts = () => {
-        const next = {};
-
-        attempts.forEach((attempt) => {
-            next[attempt.attempt_no] = true;
+    // Collect unique questions in order (first occurrence wins)
+    const questionMap = new Map();
+    attempts.forEach((attempt) => {
+        (attempt.questions || []).forEach((row) => {
+            if (!questionMap.has(row.item_id)) {
+                questionMap.set(row.item_id, row.question);
+            }
         });
+    });
+    const questions = Array.from(questionMap.entries()); // [[item_id, questionText]]
 
-        setExpandedAttempts(next);
+    const approvedQuestionsCount = questions.filter(([itemId]) =>
+        getQuestionFinalStatus(attempts, itemId) === "approved"
+    ).length;
+
+    const rejectedQuestionsCount = questions.filter(([itemId]) =>
+        getQuestionFinalStatus(attempts, itemId) === "rejected"
+    ).length;
+
+    // Overall checklist status
+    const overallStatus = String(checklist.status || "").toLowerCase();
+    const overallStatusLabel =
+        overallStatus === "completed"
+            ? "approved"
+            : overallStatus === "closed_rejected"
+                ? "rejected"
+                : overallStatus === "in_progress"
+                    ? "pending"
+                    : null;
+
+    const handleExpandAll = () => {
+        setDefaultOpenAll(true);
+        setExpandKey((k) => k + 1);
     };
 
-    const collapseAllAttempts = () => {
-        setExpandedAttempts({});
-        setExpandedQuestions({});
+    const handleCollapseAll = () => {
+        setDefaultOpenAll(false);
+        setExpandKey((k) => k + 1);
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
-            <div className="flex max-h-[90vh] w-full max-w-6xl flex-col rounded-2xl bg-white shadow-2xl">
-                <div className="flex items-center justify-between border-b px-5 py-4">
-                    <div>
-                        <h2 className="text-lg font-bold text-gray-900">
-                            Checklist History
-                        </h2>
-                        <p className="text-sm text-gray-500">
-                            {title || history?.checklist?.name || "Safety Checklist"}
+        <div className="fixed inset-0 z-[201] flex items-center justify-center bg-black/50 p-3">
+            <div className="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl">
+
+                {/* ── Header ── */}
+                <div className="flex items-start justify-between gap-3 border-b px-6 py-4">
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-lg font-bold text-foreground">
+                                Checklist History
+                            </h2>
+                            {overallStatusLabel && (
+                                <StatusPill status={overallStatusLabel} />
+                            )}
+                        </div>
+                        <p className="mt-0.5 truncate text-sm text-muted-foreground">
+                            {title || checklist.name || "Safety Checklist"}
                         </p>
                     </div>
-
                     <button
                         type="button"
                         onClick={onClose}
-                        className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+                        className="mt-0.5 shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                     >
                         <X className="h-5 w-5" />
                     </button>
                 </div>
 
-                <div className="flex items-center justify-between border-b bg-gray-50 px-5 py-3">
-                    <p className="text-xs text-gray-500">
-                        {attempts.length
-                            ? `${attempts.length} attempt(s) found`
-                            : "No attempts found"}
+                {/* ── Toolbar ── */}
+                <div className="flex items-center justify-between border-b bg-muted/30 px-6 py-2.5">
+                    <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        {!loading && questions.length > 0 ? (
+                            <>
+                                <span className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-3 py-1 font-semibold text-gray-700">
+                                    {questions.length} Total question{questions.length !== 1 ? "s" : ""}
+                                </span>
+
+                                <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-3 py-1 font-semibold text-green-700">
+                                    <CheckCircle className="h-3.5 w-3.5" />
+                                    {approvedQuestionsCount} Approved question{approvedQuestionsCount !== 1 ? "s" : ""}
+                                </span>
+
+                                <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-3 py-1 font-semibold text-red-700">
+                                    <AlertTriangle className="h-3.5 w-3.5" />
+                                    {rejectedQuestionsCount} Rejected question{rejectedQuestionsCount !== 1 ? "s" : ""}
+                                </span>
+                            </>
+                        ) : !loading ? (
+                            "No history found"
+                        ) : (
+                            "Loading…"
+                        )}
                     </p>
-
-                    <div className="flex items-center gap-2">
-                        <button
-                            type="button"
-                            onClick={expandAllAttempts}
-                            className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100"
-                        >
-                            Expand All
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={collapseAllAttempts}
-                            className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100"
-                        >
-                            Collapse All
-                        </button>
-                    </div>
+                    {questions.length > 0 && (
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={handleExpandAll}
+                                className="rounded-lg border border-border bg-white px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                            >
+                                Expand All
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleCollapseAll}
+                                className="rounded-lg border border-border bg-white px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                            >
+                                Collapse All
+                            </button>
+                        </div>
+                    )}
                 </div>
 
-                <div className="overflow-y-auto p-5">
+                {/* ── Body ── */}
+                <div className="flex-1 overflow-y-auto px-6 py-5">
+
                     {loading && (
-                        <div className="py-10 text-center text-sm text-gray-500">
-                            Loading history...
+                        <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
+                            <Clock className="mb-3 h-7 w-7 animate-spin opacity-40" />
+                            <p className="text-sm">Loading history…</p>
                         </div>
+                    )}
+
+                    {!loading && history?.checklist && (
+                        <ReportHeaderInfoCard checklist={history.checklist} />
                     )}
 
                     {!loading && !history?.summary?.history_available && (
                         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-                            {history?.summary?.message ||
-                                "No history found for this checklist."}
+                            {history?.summary?.message || "No history found for this checklist."}
                         </div>
                     )}
 
-                    {!loading && attempts.length > 0 && (
-                        <div className="space-y-4">
-                            {attempts.map((attempt) => {
-                                const isAttemptOpen = !!expandedAttempts[attempt.attempt_no];
-
-                                return (
-                                    <div
-                                        key={attempt.attempt_no}
-                                        className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm"
-                                    >
-                                        <button
-                                            type="button"
-                                            onClick={() => toggleAttempt(attempt.attempt_no)}
-                                            className="flex w-full items-center justify-between gap-3 bg-gray-50 px-4 py-3 text-left hover:bg-gray-100"
-                                        >
-                                            <div className="flex items-center gap-3">
-                                                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-orange-500 text-xs font-bold text-white">
-                                                    {attempt.attempt_no}
-                                                </span>
-
-                                                <div>
-                                                    <div className="flex items-center gap-2">
-                                                        {isAttemptOpen ? (
-                                                            <ChevronDown className="h-4 w-4 text-gray-500" />
-                                                        ) : (
-                                                            <ChevronRight className="h-4 w-4 text-gray-500" />
-                                                        )}
-
-                                                        <h3 className="text-base font-bold text-gray-900">
-                                                            Attempt {attempt.attempt_no}
-                                                        </h3>
-                                                    </div>
-
-                                                    <p className="mt-0.5 text-xs text-gray-500">
-                                                        Maker Round #{attempt.maker_round_no}
-                                                        {attempt.submitted_at
-                                                            ? ` · Submitted ${new Date(
-                                                                attempt.submitted_at
-                                                            ).toLocaleString()}`
-                                                            : ""}
-                                                    </p>
-                                                </div>
-                                            </div>
-
-                                            <div className="flex items-center gap-3">
-                                                <span className="hidden text-xs text-gray-500 sm:inline">
-                                                    {(attempt.questions || []).length} question(s)
-                                                </span>
-                                                <AttemptBadge status={attempt.status} />
-                                            </div>
-                                        </button>
-
-                                        {isAttemptOpen && (
-                                            <div className="divide-y">
-                                                {(attempt.questions || []).map((row, index) => {
-                                                    const maker = row.maker || {};
-                                                    const checker = row.checker || {};
-                                                    const questionKey = `${attempt.attempt_no}-${row.item_id}`;
-                                                    const isQuestionOpen = !!expandedQuestions[questionKey];
-
-                                                    return (
-                                                        <div key={row.item_id} className="bg-white">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() =>
-                                                                    toggleQuestion(
-                                                                        attempt.attempt_no,
-                                                                        row.item_id
-                                                                    )
-                                                                }
-                                                                className="flex w-full items-start justify-between gap-3 px-4 py-3 text-left hover:bg-gray-50"
-                                                            >
-                                                                <div className="flex min-w-0 items-start gap-3">
-                                                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-orange-100 text-xs font-bold text-orange-700">
-                                                                        {index + 1}
-                                                                    </span>
-
-                                                                    <div className="min-w-0">
-                                                                        <div className="flex items-center gap-1">
-                                                                            {isQuestionOpen ? (
-                                                                                <ChevronDown className="h-4 w-4 shrink-0 text-gray-500" />
-                                                                            ) : (
-                                                                                <ChevronRight className="h-4 w-4 shrink-0 text-gray-500" />
-                                                                            )}
-
-                                                                            <p className="line-clamp-2 text-sm font-semibold text-gray-900">
-                                                                                {row.question}
-                                                                            </p>
-                                                                        </div>
-
-                                                                        <div className="mt-1 flex flex-wrap gap-2">
-                                                                            {row.carried_forward && (
-                                                                                <span className="inline-flex rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
-                                                                                    Carried forward
-                                                                                </span>
-                                                                            )}
-
-                                                                            {maker.answer && (
-                                                                                <span className="inline-flex rounded-full bg-orange-50 px-2 py-0.5 text-[11px] font-medium text-orange-700">
-                                                                                    Maker: {maker.answer}
-                                                                                </span>
-                                                                            )}
-
-                                                                            {checker.action && (
-                                                                                <span className="inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700">
-                                                                                    Checker: {checker.action}
-                                                                                </span>
-                                                                            )}
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-                                                            </button>
-
-                                                            {isQuestionOpen && (
-                                                                <div className="px-4 pb-4">
-                                                                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                                                                        <div className="rounded-xl border border-orange-100 bg-orange-50/40 p-3">
-                                                                            <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase text-orange-700">
-                                                                                <User className="h-3.5 w-3.5" />
-                                                                                Maker Response
-                                                                            </div>
-
-                                                                            <div className="space-y-2 text-sm">
-                                                                                <TextValue
-                                                                                    label="Answer"
-                                                                                    value={maker.answer}
-                                                                                />
-
-                                                                                <TextValue
-                                                                                    label="Comment"
-                                                                                    value={maker.remarks}
-                                                                                />
-
-                                                                                <PhotoLink
-                                                                                    url={maker.photo_url}
-                                                                                    label="View Maker Photo"
-                                                                                />
-
-                                                                                {maker.actor_name && (
-                                                                                    <p className="text-xs text-gray-500">
-                                                                                        By {maker.actor_name}
-                                                                                        {maker.created_at
-                                                                                            ? ` · ${new Date(
-                                                                                                maker.created_at
-                                                                                            ).toLocaleString()}`
-                                                                                            : ""}
-                                                                                    </p>
-                                                                                )}
-                                                                            </div>
-                                                                        </div>
-
-                                                                        <div className="rounded-xl border border-blue-100 bg-blue-50/40 p-3">
-                                                                            <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase text-blue-700">
-                                                                                <User className="h-3.5 w-3.5" />
-                                                                                Checker Response
-                                                                            </div>
-
-                                                                            <div className="space-y-2 text-sm">
-                                                                                <TextValue
-                                                                                    label="Action"
-                                                                                    value={checker.action}
-                                                                                />
-
-                                                                                <TextValue
-                                                                                    label="Comment"
-                                                                                    value={checker.remarks}
-                                                                                />
-
-                                                                                <PhotoLink
-                                                                                    url={checker.photo_url}
-                                                                                    label="View Checker Photo"
-                                                                                />
-
-                                                                                {checker.actor_name && (
-                                                                                    <p className="text-xs text-gray-500">
-                                                                                        By {checker.actor_name}
-                                                                                        {checker.created_at
-                                                                                            ? ` · ${new Date(
-                                                                                                checker.created_at
-                                                                                            ).toLocaleString()}`
-                                                                                            : ""}
-                                                                                    </p>
-                                                                                )}
-                                                                            </div>
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        )}
-                                    </div>
-                                );
-                            })}
+                    {!loading && questions.length > 0 && (
+                        // key forces re-mount of all cards when expand/collapse all is triggered
+                        <div key={expandKey} className="space-y-3">
+                            {questions.map(([itemId, questionText], idx) => (
+                                <QuestionCard
+                                    key={itemId}
+                                    index={idx + 1}
+                                    itemId={itemId}
+                                    question={questionText}
+                                    attempts={attempts}
+                                    defaultOpen={defaultOpenAll || idx === 0}
+                                />
+                            ))}
                         </div>
                     )}
+                </div>
+
+                {/* ── Footer ── */}
+                <div className="flex items-center justify-end border-t bg-muted/20 px-6 py-3">
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="rounded-lg border border-border bg-white px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
+                    >
+                        Close
+                    </button>
                 </div>
             </div>
         </div>
