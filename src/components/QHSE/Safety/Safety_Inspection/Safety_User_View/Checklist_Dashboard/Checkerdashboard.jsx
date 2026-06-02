@@ -448,27 +448,85 @@ const applyChecklistFilters = (list, filters) => {
 };
 
 
-const ReportHeaderInfoCard = ({ detail }) => {
-    const meta =
+const LEGACY_REPORT_HEADER_FIELDS = [
+    { key: "format_no", label: "Format No.", order_index: 1 },
+    { key: "revision_no", label: "Revision No.", order_index: 2 },
+    { key: "issued_date", label: "Issued Date", order_index: 3 },
+    { key: "revision_date", label: "Revision Date", order_index: 4 },
+    { key: "project", label: "Project", order_index: 5 },
+    { key: "inspection_report_no", label: "Inspection Report No.", order_index: 6 },
+    { key: "name_of_contractor", label: "Name of Contractor", order_index: 7 },
+    { key: "date_of_inspection", label: "Date of Inspection", order_index: 8 },
+    { key: "make_model", label: "Make / Model", order_index: 9 },
+    { key: "identification_no", label: "Identification No.", order_index: 10 },
+    { key: "location", label: "Location", order_index: 11 },
+    { key: "name_of_operator", label: "Name of Operator", order_index: 12 },
+];
+
+const sortResolvedHeaderFields = (fields = []) =>
+    [...fields].sort(
+        (a, b) =>
+            Number(a.row_index || 0) - Number(b.row_index || 0) ||
+            Number(a.column_index || 0) - Number(b.column_index || 0) ||
+            Number(a.order_index || 0) - Number(b.order_index || 0)
+    );
+
+const getResolvedHeaderFieldsForChecker = (detail) => {
+    /*
+        New dynamic checklist response:
+        Values are already resolved by backend from:
+        - fixed template fields
+        - maker inputs
+        - project/system generated values
+    */
+    const dynamicFields = Array.isArray(detail?.report_header_fields)
+        ? detail.report_header_fields
+        : [];
+
+    if (dynamicFields.length > 0) {
+        return sortResolvedHeaderFields(
+            dynamicFields.filter(
+                (field) => field.visible_in_preview !== false
+            )
+        );
+    }
+
+    /*
+        Backward compatibility:
+        Old checklists created before dynamic header fields still render
+        using report_header_meta / safety_report_meta.
+    */
+    const legacyMeta =
         detail?.report_header_meta ||
         detail?.safety_report_meta ||
         detail?.report_meta ||
         {};
 
-    const rows = [
-        ["Format No.", meta.format_no],
-        ["Revision No.", meta.revision_no],
-        ["Issued Date", meta.issued_date],
-        ["Revision Date", meta.revision_date],
-        ["Project", meta.project],
-        ["Inspection Report No.", meta.inspection_report_no],
-        ["Name of Contractor", meta.name_of_contractor],
-        ["Date of Inspection", meta.date_of_inspection],
-        ["Make / Model", meta.make_model],
-        ["Identification No.", meta.identification_no],
-        ["Location", meta.location],
-        ["Name of Operator", meta.name_of_operator],
-    ];
+    return LEGACY_REPORT_HEADER_FIELDS.map((field) => ({
+        ...field,
+        value: legacyMeta[field.key] || "",
+        visible_in_preview: true,
+    }));
+};
+
+const ReadOnlyHeaderValue = ({ label, value }) => (
+    <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
+        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            {label}
+        </p>
+
+        <p className="mt-1 break-words text-sm font-semibold text-foreground">
+            {String(value || "").trim() || "—"}
+        </p>
+    </div>
+);
+
+const ReportHeaderInfoCard = ({ detail }) => {
+    const fields = getResolvedHeaderFieldsForChecker(detail);
+
+    if (!fields.length) {
+        return null;
+    }
 
     return (
         <div className="mb-6 rounded-xl border bg-card p-5 shadow-sm">
@@ -477,18 +535,16 @@ const ReportHeaderInfoCard = ({ detail }) => {
             </h2>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {rows.map(([label, value]) => (
-                    <div
-                        key={label}
-                        className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2"
-                    >
-                        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                            {label}
-                        </p>
-                        <p className="mt-1 break-words text-sm font-semibold text-foreground">
-                            {String(value || "").trim() || "—"}
-                        </p>
-                    </div>
+                {fields.map((field) => (
+                    <ReadOnlyHeaderValue
+                        key={field.key}
+                        label={field.label}
+                        value={
+                            field.value ??
+                            field.default_value ??
+                            ""
+                        }
+                    />
                 ))}
             </div>
         </div>
@@ -524,6 +580,7 @@ export default function CheckerDashboard() {
 
     const [historyChecklist, setHistoryChecklist] = useState(null);
     const [readonlyChecklist, setReadonlyChecklist] = useState(null);
+    const [readonlyPendingStatusLabel, setReadonlyPendingStatusLabel] = useState("Pending for Review");
 
     const [filters, setFilters] = useState({
         fromDate: "",
@@ -1332,16 +1389,16 @@ export default function CheckerDashboard() {
                                     {[
                                         {
                                             key: "pending for review",
-                                            label: "Pending for Review",
-                                            icon: <Clock className="h-3.5 w-3.5" />,
-                                            color: "hsl(35, 90%, 50%)",
+                                            label: "Pending Review",
+                                            icon: <Clock className="h-3.5 w-3.5 text-yellow-500" />,
+                                            color: "hsl(45, 93%, 47%)",
                                             count: checkerAssigned.length,
                                         },
                                         {
                                             key: "pending for rectification",
-                                            label: "Pending for rectification",
-                                            icon: <Eye className="h-3.5 w-3.5" />,
-                                            color: "hsl(280, 70%, 50%)",
+                                            label: "Pending Rectification",
+                                            icon: <Eye className="h-3.5 w-3.5 text-orange-500" />,
+                                            color: "hsl(24.6, 95%, 53.1%)",
                                             count: checkerPending.length,
                                         },
                                         {
@@ -1417,8 +1474,8 @@ export default function CheckerDashboard() {
                                 {/* Pending Verification */}
                                 <div className="mb-6">
                                     <div className="mb-2 flex items-center gap-2">
-                                        <Eye className="h-4 w-4 text-muted-foreground" />
-                                        <h2 className="text-sm font-semibold text-foreground sm:text-base" style={{ color: "hsl(280, 70%, 50%)" }} >Pending for Rectification</h2>
+                                        <Eye className="h-4 w-4 text-orange-500" />
+                                        <h2 className="text-sm font-semibold text-foreground sm:text-base text-orange-500"  >Pending for Rectification</h2>
                                         <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{checkerPending.length}</span>
                                     </div>
                                     <div className="rounded-xl border bg-card shadow-sm">
@@ -1443,8 +1500,8 @@ export default function CheckerDashboard() {
                                                         <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                                                             <span
                                                                 className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ${canReview
-                                                                    ? "bg-purple-100 text-purple-700"
-                                                                    : "bg-orange-100 text-blue-700"
+                                                                    ? "bg-purple-100 text-orange-500"
+                                                                    : "bg-orange-100 text-orange-500"
                                                                     }`}
                                                             >
                                                                 {canReview ? "Pending Rectification" : "Rectifying"}
@@ -1461,7 +1518,10 @@ export default function CheckerDashboard() {
                                                             ) : (
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => setReadonlyChecklist(item)}
+                                                                    onClick={() => {
+                                                                        setReadonlyChecklist(item);
+                                                                        setReadonlyPendingStatusLabel("Pending for Rectification");
+                                                                    }}
                                                                     className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                                                                 >
                                                                     View
@@ -1546,6 +1606,7 @@ export default function CheckerDashboard() {
                 <SafetyChecklistReadonlyModal
                     open={!!readonlyChecklist}
                     checklistId={readonlyChecklist?.id}
+                    pendingStatusLabel={readonlyPendingStatusLabel}
                     onClose={() => setReadonlyChecklist(null)}
                 />
 

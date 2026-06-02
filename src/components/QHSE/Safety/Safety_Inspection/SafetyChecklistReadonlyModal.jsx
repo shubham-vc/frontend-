@@ -4,6 +4,9 @@ import {
     CheckCircle2,
     AlertTriangle,
     Image as ImageIcon,
+    UserRound,
+    Eye,
+    Signature,
 } from "lucide-react";
 
 // import { getSafetyChecklist } from "../../../../../services/checklist";
@@ -48,7 +51,7 @@ const getAnswerBadgeClass = (answer) => {
     return "border-border bg-muted text-foreground";
 };
 
-const getQuestionStatus = (sub) => {
+const getQuestionStatus = (sub, pendingStatusLabel) => {
     const status = String(sub?.status || "").toLowerCase();
 
     if (
@@ -65,11 +68,13 @@ const getQuestionStatus = (sub) => {
         return "approved";
     }
 
-    return "pending";
+    return pendingStatusLabel === "Pending for Rectification"
+        ? "pending_rectification"
+        : "pending_review";
 };
 
-const QuestionStatusBadge = ({ sub }) => {
-    const status = getQuestionStatus(sub);
+const QuestionStatusBadge = ({ sub, pendingStatusLabel }) => {
+    const status = getQuestionStatus(sub, pendingStatusLabel);
 
     if (status === "approved") {
         return (
@@ -89,30 +94,101 @@ const QuestionStatusBadge = ({ sub }) => {
         );
     }
 
+    if (status === "pending_rectification") {
+        return (
+            <span className="inline-flex items-center rounded-full bg-purple-100 px-3 py-1 text-xs font-semibold text-purple-700">
+                Pending for Rectification
+            </span>
+        );
+    }
+
     return (
-        <span className="inline-flex items-center rounded-full bg-yellow-100 px-3 py-1 text-xs font-semibold text-yellow-700">
-            Pending
+        <span className="inline-flex items-center rounded-full bg-yellow-100 px-3 py-1 text-xs font-semibold text-yellow-500">
+            Pending for Review
         </span>
     );
 };
 
-const ReadonlyInfoCard = ({ detail }) => {
-    const meta = detail?.report_header_meta || {};
+const LEGACY_READONLY_HEADER_FIELDS = [
+    { key: "format_no", label: "Format No.", order_index: 1 },
+    { key: "revision_no", label: "Revision No.", order_index: 2 },
+    { key: "issued_date", label: "Issued Date", order_index: 3 },
+    { key: "revision_date", label: "Revision Date", order_index: 4 },
+    { key: "project", label: "Project", order_index: 5 },
+    { key: "inspection_report_no", label: "Inspection Report No.", order_index: 6 },
+    { key: "name_of_contractor", label: "Name of Contractor", order_index: 7 },
+    { key: "date_of_inspection", label: "Date of Inspection", order_index: 8 },
+    { key: "make_model", label: "Make / Model", order_index: 9 },
+    { key: "identification_no", label: "Identification No.", order_index: 10 },
+    { key: "location", label: "Location", order_index: 11 },
+    { key: "name_of_operator", label: "Name of Operator", order_index: 12 },
+];
 
-    const rows = [
-        ["Project", meta.project],
-        ["Inspection Report No.", meta.inspection_report_no],
-        ["Name of Contractor", meta.name_of_contractor],
-        ["Date of Inspection", meta.date_of_inspection],
-        ["Make / Model", meta.make_model],
-        ["Identification No.", meta.identification_no],
-        ["Location", meta.location],
-        ["Name of Operator", meta.name_of_operator],
-        ["Format No.", meta.format_no],
-        ["Revision No.", meta.revision_no],
-        ["Issued Date", meta.issued_date],
-        ["Revision Date", meta.revision_date],
-    ];
+const sortReadonlyHeaderFields = (fields = []) =>
+    [...fields].sort(
+        (a, b) =>
+            Number(a.row_index || 0) - Number(b.row_index || 0) ||
+            Number(a.column_index || 0) - Number(b.column_index || 0) ||
+            Number(a.order_index || 0) - Number(b.order_index || 0)
+    );
+
+const getReadonlyHeaderFields = (detail) => {
+    /*
+        New dynamic checklist response.
+        Backend already resolves:
+        - fixed template values
+        - Maker-entered values
+        - generated report number
+        - inspection date
+        - project/context values
+    */
+    const dynamicFields = Array.isArray(detail?.report_header_fields)
+        ? detail.report_header_fields
+        : [];
+
+    if (dynamicFields.length > 0) {
+        return sortReadonlyHeaderFields(
+            dynamicFields.filter(
+                (field) => field.visible_in_preview !== false
+            )
+        );
+    }
+
+    /*
+        Backward compatibility for old checklists that were created
+        before dynamic header fields were implemented.
+    */
+    const legacyMeta =
+        detail?.report_header_meta ||
+        detail?.safety_report_meta ||
+        detail?.report_meta ||
+        {};
+
+    return LEGACY_READONLY_HEADER_FIELDS.map((field) => ({
+        ...field,
+        value: legacyMeta[field.key] || "",
+        visible_in_preview: true,
+    }));
+};
+
+const ReadonlyInfoValue = ({ label, value }) => (
+    <div className="rounded-xl border border-border bg-muted/30 px-3 py-2">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            {label}
+        </p>
+
+        <p className="mt-1 break-words text-sm font-semibold text-foreground">
+            {String(value ?? "").trim() || "—"}
+        </p>
+    </div>
+);
+
+const ReadonlyInfoCard = ({ detail }) => {
+    const fields = getReadonlyHeaderFields(detail);
+
+    if (!fields.length) {
+        return null;
+    }
 
     return (
         <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
@@ -127,26 +203,253 @@ const ReadonlyInfoCard = ({ detail }) => {
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {rows.map(([label, value]) => (
-                    <div
-                        key={label}
-                        className="rounded-xl border border-border bg-muted/30 px-3 py-2"
-                    >
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            {label}
-                        </p>
-
-                        <p className="mt-1 break-words text-sm font-semibold text-foreground">
-                            {String(value || "").trim() || "—"}
-                        </p>
-                    </div>
+                {fields.map((field) => (
+                    <ReadonlyInfoValue
+                        key={field.key}
+                        label={field.label}
+                        value={
+                            field.value ??
+                            field.default_value ??
+                            ""
+                        }
+                    />
                 ))}
             </div>
         </div>
     );
 };
 
-const ReadonlyQuestionCard = ({ item, idx }) => {
+
+const getLatestCheckerIdFromSubmissions = (detail) => {
+    for (const item of detail?.items || []) {
+        for (const sub of item?.submissions || []) {
+            if (sub?.checker_id) {
+                return `User ${sub.checker_id}`;
+            }
+        }
+    }
+
+    return "";
+};
+
+
+const getLatestNameFromSubmissions = (detail, keys = []) => {
+    for (const item of detail?.items || []) {
+        for (const sub of item?.submissions || []) {
+            for (const key of keys) {
+                const value = String(sub?.[key] || "").trim();
+
+                if (value) {
+                    return value;
+                }
+            }
+        }
+    }
+
+    return "";
+};
+
+const getLatestSignatureFromDetail = (detail, role) => {
+    if (!detail) return "";
+
+    if (role === "maker") {
+        return (
+            detail.latest_maker_signature ||
+            detail.maker_signature ||
+            detail.maker_signature_url ||
+            detail.maker_signature_file ||
+            detail.created_by_signature ||
+            ""
+        );
+    }
+
+    if (role === "checker") {
+        return (
+            detail.latest_checker_signature ||
+            detail.checker_signature ||
+            detail.checker_signature_url ||
+            detail.checker_signature_file ||
+            detail.verified_by_signature ||
+            ""
+        );
+    }
+
+    return "";
+};
+
+const getSignOffUsers = (detail) => {
+    const makerName =
+        detail?.maker_name ||
+        detail?.created_by_name ||
+        detail?.created_by ||
+        getLatestNameFromSubmissions(detail, [
+            "latest_maker_name",
+            "maker_name",
+            "created_by_name",
+        ]) ||
+        "Maker";
+
+    const checkerName =
+        detail?.checker_name ||
+        detail?.verified_by_name ||
+        detail?.approved_by_name ||
+        getLatestNameFromSubmissions(detail, [
+            "latest_checker_name",
+            "checker_name",
+            "approved_by_name",
+        ]) ||
+        getLatestCheckerIdFromSubmissions(detail) ||
+        "Checker";
+
+    return {
+        maker: {
+            role: "maker",
+            label: "Checked by",
+            name: makerName,
+            designation: "",
+            signature: getLatestSignatureFromDetail(detail, "maker"),
+        },
+        checker: {
+            role: "checker",
+            label: "Verified by",
+            name: checkerName,
+            designation: "",
+            signature: getLatestSignatureFromDetail(detail, "checker"),
+        },
+    };
+};
+
+const SignatureViewModal = ({ open, onClose, user }) => {
+    if (!open || !user) return null;
+
+    const signatureUrl = resolveMediaUrl(user.signature);
+
+    return (
+        <div className="fixed inset-0 z-[260] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+            <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-border bg-white shadow-2xl">
+                <div className="flex items-start justify-between border-b border-border px-5 py-4">
+                    <div>
+                        <h3 className="text-base font-bold text-foreground">
+                            {user.label}
+                        </h3>
+
+                        <p className="mt-1 text-sm text-muted-foreground">
+                            {user.name}{" "}
+                            <span className="font-medium">
+                                ({user.designation})
+                            </span>
+                        </p>
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="rounded-lg border border-border p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                        <X className="h-4 w-4" />
+                    </button>
+                </div>
+
+                <div className="p-5">
+                    {signatureUrl ? (
+                        <div className="rounded-xl border border-border bg-muted/20 p-4">
+                            <img
+                                src={signatureUrl}
+                                alt={`${user.designation} signature`}
+                                className="mx-auto max-h-72 w-full object-contain"
+                            />
+                        </div>
+                    ) : (
+                        <div className="flex min-h-[180px] flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/20 text-center">
+                            <Signature className="mb-2 h-8 w-8 text-muted-foreground" />
+
+                            <p className="text-sm font-semibold text-foreground">
+                                No signature available
+                            </p>
+
+                            <p className="mt-1 text-xs text-muted-foreground">
+                                Latest signature was not found for this user.
+                            </p>
+                        </div>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+const SignOffRow = ({ user, onView }) => {
+    const hasSignature = Boolean(String(user?.signature || "").trim());
+
+    return (
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <UserRound className="h-5 w-5" />
+                </div>
+
+                <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        {user.label}
+                    </p>
+
+                    <p className="text-sm font-bold text-foreground">
+                        {user.name}{" "}
+                        <span className="font-medium text-muted-foreground">
+                            ({user.designation})
+                        </span>
+                    </p>
+                </div>
+            </div>
+
+            <button
+                type="button"
+                onClick={() => onView(user)}
+                disabled={!hasSignature}
+                className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${hasSignature
+                    ? "border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                    : "cursor-not-allowed border border-border bg-muted text-muted-foreground"
+                    }`}
+            >
+                <Eye className="h-3.5 w-3.5" />
+                View
+            </button>
+        </div>
+    );
+};
+
+const SignOffSection = ({ detail, onViewSignature }) => {
+    const users = getSignOffUsers(detail);
+
+    return (
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+            <div className="mb-4">
+                <h3 className="text-sm font-bold text-foreground">
+                    Sign Off
+                </h3>
+
+                <p className="mt-1 text-xs text-muted-foreground">
+                    Latest checklist signatures from Maker and Checker.
+                </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                <SignOffRow
+                    user={users.maker}
+                    onView={onViewSignature}
+                />
+
+                <SignOffRow
+                    user={users.checker}
+                    onView={onViewSignature}
+                />
+            </div>
+        </div>
+    );
+};
+
+
+const ReadonlyQuestionCard = ({ item, idx, pendingStatusLabel }) => {
     const sub = item?.submissions?.[0];
 
     if (!sub) return null;
@@ -191,11 +494,14 @@ const ReadonlyQuestionCard = ({ item, idx }) => {
             <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                     <div className="mb-2 flex flex-wrap items-center gap-2">
-                        <span className="inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary">
-                            Q{idx + 1}
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-orange-400 to-orange-600 text-xs font-bold text-white shadow-sm">
+                            {idx + 1}
                         </span>
 
-                        <QuestionStatusBadge sub={sub} />
+                        <QuestionStatusBadge
+                            sub={sub}
+                            pendingStatusLabel={pendingStatusLabel}
+                        />
 
                         {sub?.is_resubmitted && (
                             <span className="inline-flex rounded-full bg-yellow-100 px-3 py-1 text-xs font-semibold text-yellow-800">
@@ -324,18 +630,26 @@ function SafetyChecklistReadonlyModal({
     open,
     onClose,
     checklistId,
+    pendingStatusLabel = "Pending for Review",
 }) {
     const [loading, setLoading] = useState(false);
     const [detail, setDetail] = useState(null);
+    const [signatureUser, setSignatureUser] = useState(null);
 
     useEffect(() => {
-        if (!open || !checklistId) return;
+        if (!open || !checklistId) {
+            setDetail(null);
+            setSignatureUser(null);
+            return;
+        }
 
         let mounted = true;
 
         const loadChecklist = async () => {
             try {
                 setLoading(true);
+                setDetail(null);
+                setSignatureUser(null);
 
                 const res = await getSafetyChecklist(checklistId);
 
@@ -344,6 +658,10 @@ function SafetyChecklistReadonlyModal({
                 setDetail(res?.data || null);
             } catch (err) {
                 console.error("Failed to load checklist detail", err);
+
+                if (mounted) {
+                    setDetail(null);
+                }
             } finally {
                 if (mounted) {
                     setLoading(false);
@@ -376,11 +694,11 @@ function SafetyChecklistReadonlyModal({
                                 Read Only View
                             </span>
 
-                            {detail?.status && (
+                            {/* {detail?.status && (
                                 <span className="inline-flex rounded-full bg-muted px-3 py-1 text-xs font-semibold text-muted-foreground">
                                     {detail.status}
                                 </span>
-                            )}
+                            )} */}
                         </div>
 
                         <h2 className="text-xl font-bold text-foreground">
@@ -421,13 +739,27 @@ function SafetyChecklistReadonlyModal({
                                         key={item.id || idx}
                                         item={item}
                                         idx={idx}
+                                        pendingStatusLabel={pendingStatusLabel}
                                     />
                                 ))}
                             </div>
+
+                            {/* SIGN OFF */}
+                            <SignOffSection
+                                detail={detail}
+                                onViewSignature={setSignatureUser}
+                            />
                         </div>
                     )}
                 </div>
             </div>
+
+            <SignatureViewModal
+                open={!!signatureUser}
+                user={signatureUser}
+                onClose={() => setSignatureUser(null)}
+            />
+
         </div>
     );
 }

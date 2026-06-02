@@ -13,6 +13,8 @@ import {
     MessageSquare,
     Camera,
     RotateCcw,
+    Eye,
+    Signature,
 } from "lucide-react";
 import { getSafetyChecklistHistory } from "../../../../api";
 import { showToast } from "../../../../utils/toast";
@@ -54,25 +56,26 @@ const formatDate = (dateStr) => {
  * actual log record appears exactly once.
  *
  * Output: array of thread entries sorted by created_at ascending.
- * Each entry: { role, id, roundNo, actorName, action, answer, comment, photoUrl, date }
+ * Each entry: { role, id, attemptNo, actorName, action, answer, comment, photoUrl, date }
  */
 const buildThread = (attempts, itemId) => {
     const seenIds = new Set();
     const entries = [];
 
-    (attempts || []).forEach((attempt) => {
+    (attempts || []).forEach((attempt, attemptIndex) => {
         const row = (attempt.questions || []).find((q) => q.item_id === itemId);
         if (!row) return;
 
         const maker = row.maker;
         const checker = row.checker;
+        const attemptNo = attemptIndex + 1;
 
         if (maker && !seenIds.has(`maker-${maker.id}`)) {
             seenIds.add(`maker-${maker.id}`);
             entries.push({
                 role: "maker",
                 id: maker.id,
-                roundNo: maker.round_no,
+                attemptNo,
                 actorName: maker.actor_name || "",
                 action: maker.action || "",
                 answer: maker.answer || "",
@@ -87,7 +90,7 @@ const buildThread = (attempts, itemId) => {
             entries.push({
                 role: "checker",
                 id: checker.id,
-                roundNo: checker.round_no,
+                attemptNo,
                 actorName: checker.actor_name || "",
                 action: checker.action || "",
                 answer: checker.action || "", // checkers use action as their "answer"
@@ -255,7 +258,7 @@ const StatusPill = ({ status }) => {
  * photo, or a non-trivial action.
  */
 const ThreadEntry = ({ entry }) => {
-    const { role, roundNo, actorName, action, answer, comment, photoUrl, date } = entry;
+    const { role, attemptNo, actorName, action, answer, comment, photoUrl, date } = entry;
 
     const isMaker = role === "maker";
     const hasComment = Boolean(comment?.trim());
@@ -290,9 +293,9 @@ const ThreadEntry = ({ entry }) => {
                         {isMaker ? "Maker" : "Checker"}
                         {actorName ? ` · ${actorName}` : ""}
                     </span>
-                    {roundNo && (
+                    {attemptNo && (
                         <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-                            Round {roundNo}
+                            Attempt {attemptNo}
                         </span>
                     )}
                     <ActionBadge action={action} />
@@ -413,53 +416,331 @@ const QuestionCard = ({ index, itemId, question, attempts, defaultOpen }) => {
 };
 
 
-const ReportHeaderInfoCard = ({ checklist }) => {
-    const meta = checklist?.report_header_meta || {};
+const LEGACY_HISTORY_HEADER_FIELDS = [
+    { key: "format_no", label: "Format No.", order_index: 1 },
+    { key: "revision_no", label: "Revision No.", order_index: 2 },
+    { key: "issued_date", label: "Issued Date", order_index: 3 },
+    { key: "revision_date", label: "Revision Date", order_index: 4 },
+    { key: "project", label: "Project", order_index: 5 },
+    { key: "inspection_report_no", label: "Inspection Report No.", order_index: 6 },
+    { key: "name_of_contractor", label: "Name of Contractor", order_index: 7 },
+    { key: "date_of_inspection", label: "Date of Inspection", order_index: 8 },
+    { key: "make_model", label: "Make / Model", order_index: 9 },
+    { key: "identification_no", label: "Identification No.", order_index: 10 },
+    { key: "location", label: "Location", order_index: 11 },
+    { key: "name_of_operator", label: "Name of Operator", order_index: 12 },
+];
 
-    const rows = [
-        ["Format No.", meta.format_no],
-        ["Revision No.", meta.revision_no],
-        ["Issued Date", meta.issued_date],
-        ["Revision Date", meta.revision_date],
-        ["Project", meta.project],
-        ["Inspection Report No.", meta.inspection_report_no],
-        ["Name of Contractor", meta.name_of_contractor],
-        ["Date of Inspection", meta.date_of_inspection],
-        ["Make / Model", meta.make_model],
-        ["Identification No.", meta.identification_no],
-        ["Location", meta.location],
-        ["Name of Operator", meta.name_of_operator],
-    ];
+const sortHistoryHeaderFields = (fields = []) =>
+    [...fields].sort(
+        (a, b) =>
+            Number(a.row_index || 0) - Number(b.row_index || 0) ||
+            Number(a.column_index || 0) - Number(b.column_index || 0) ||
+            Number(a.order_index || 0) - Number(b.order_index || 0)
+    );
+
+const getHistoryHeaderFields = (checklist) => {
+    /*
+        New dynamic history response.
+        Values are already resolved by backend from the checklist snapshot
+        and the Maker-entered report metadata.
+    */
+    const dynamicFields = Array.isArray(checklist?.report_header_fields)
+        ? checklist.report_header_fields
+        : [];
+
+    if (dynamicFields.length > 0) {
+        return sortHistoryHeaderFields(
+            dynamicFields.filter(
+                (field) => field.visible_in_preview !== false
+            )
+        );
+    }
+
+    /*
+        Backward compatibility for history payloads created before
+        dynamic report header fields were implemented.
+    */
+    const legacyMeta =
+        checklist?.report_header_meta ||
+        checklist?.safety_report_meta ||
+        checklist?.report_meta ||
+        {};
+
+    return LEGACY_HISTORY_HEADER_FIELDS.map((field) => ({
+        ...field,
+        value: legacyMeta[field.key] || "",
+        visible_in_preview: true,
+    }));
+};
+
+const HistoryHeaderValue = ({ label, value }) => (
+    <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+            {label}
+        </p>
+
+        <p className="mt-1 break-words text-sm font-semibold text-gray-900">
+            {String(value ?? "").trim() || "—"}
+        </p>
+    </div>
+);
+
+const ReportHeaderInfoCard = ({ checklist }) => {
+    const fields = getHistoryHeaderFields(checklist);
+
+    if (!fields.length) {
+        return null;
+    }
 
     return (
         <div className="mb-5 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
             <div className="mb-3">
                 <h3 className="text-sm font-bold text-gray-900">
-                    Report Header Details
+                    Checklist Information
                 </h3>
-                <p className="mt-1 text-xs text-gray-500">
-                    Read-only details for this checklist report.
-                </p>
+
+                {/* <p className="mt-1 text-xs text-gray-500">
+                    Header details captured for this checklist.
+                </p> */}
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {rows.map(([label, value]) => (
-                    <div
-                        key={label}
-                        className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2"
-                    >
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-                            {label}
-                        </p>
-                        <p className="mt-1 break-words text-sm font-semibold text-gray-900">
-                            {String(value || "").trim() || "—"}
-                        </p>
-                    </div>
+                {fields.map((field) => (
+                    <HistoryHeaderValue
+                        key={field.key}
+                        label={field.label}
+                        value={
+                            field.value ??
+                            field.default_value ??
+                            ""
+                        }
+                    />
                 ))}
             </div>
         </div>
     );
 };
+
+
+const getLatestNameFromAttempts = (attempts, role) => {
+    for (let i = (attempts || []).length - 1; i >= 0; i -= 1) {
+        const questions = attempts[i]?.questions || [];
+
+        for (const row of questions) {
+            const source = role === "maker" ? row?.maker : row?.checker;
+            const name = String(source?.actor_name || "").trim();
+
+            if (name) {
+                return name;
+            }
+        }
+    }
+
+    return "";
+};
+
+const getLatestSignatureFromAttempts = (attempts, role) => {
+    for (let i = (attempts || []).length - 1; i >= 0; i -= 1) {
+        const questions = attempts[i]?.questions || [];
+
+        for (const row of questions) {
+            const source = role === "maker" ? row?.maker : row?.checker;
+
+            const signature =
+                source?.signature_url ||
+                source?.signature ||
+                source?.signature_file ||
+                "";
+
+            if (signature) {
+                return signature;
+            }
+        }
+    }
+
+    return "";
+};
+
+const getHistorySignOffUsers = (checklist, attempts) => {
+    const makerName =
+        checklist?.maker_name ||
+        getLatestNameFromAttempts(attempts, "maker") ||
+        "Maker";
+
+    const checkerName =
+        checklist?.checker_name ||
+        getLatestNameFromAttempts(attempts, "checker") ||
+        "Checker";
+
+    const makerSignature =
+        checklist?.maker_signature ||
+        checklist?.maker_signature_url ||
+        getLatestSignatureFromAttempts(attempts, "maker") ||
+        "";
+
+    const checkerSignature =
+        checklist?.checker_signature ||
+        checklist?.checker_signature_url ||
+        getLatestSignatureFromAttempts(attempts, "checker") ||
+        "";
+
+    return {
+        maker: {
+            role: "maker",
+            label: "Checked by",
+            name: makerName,
+            designation: "",
+            signature: makerSignature,
+        },
+        checker: {
+            role: "checker",
+            label: "Verified by",
+            name: checkerName,
+            designation: "",
+            signature: checkerSignature,
+        },
+    };
+};
+
+const SignatureViewModal = ({ open, user, onClose }) => {
+    if (!open || !user) return null;
+
+    const signatureUrl = resolveMediaUrl(user.signature);
+
+    return (
+        <div className="fixed inset-0 z-[260] flex items-center justify-center bg-black/60 p-4">
+            <div className="w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+                <div className="flex items-start justify-between border-b px-5 py-4">
+                    <div>
+                        <h3 className="text-base font-bold text-gray-900">
+                            {user.label}
+                        </h3>
+
+                        <p className="mt-1 text-sm text-gray-500">
+                            {user.name}{" "}
+                            <span className="font-medium">
+                                ({user.designation})
+                            </span>
+                        </p>
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="rounded-lg border border-gray-200 p-2 text-gray-500 hover:bg-gray-50"
+                    >
+                        <X className="h-4 w-4" />
+                    </button>
+                </div>
+
+                <div className="p-5">
+                    {signatureUrl ? (
+                        <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
+                            <img
+                                src={signatureUrl}
+                                alt={`${user.designation} signature`}
+                                className="mx-auto max-h-72 w-full object-contain"
+                            />
+                        </div>
+                    ) : (
+                        <div className="flex min-h-[180px] flex-col items-center justify-center rounded-xl border border-dashed border-gray-200 bg-gray-50 text-center">
+                            <Signature className="mb-2 h-8 w-8 text-gray-400" />
+
+                            <p className="text-sm font-semibold text-gray-900">
+                                No signature available
+                            </p>
+
+                            <p className="mt-1 text-xs text-gray-500">
+                                Latest signature was not found for this user.
+                            </p>
+                        </div>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+const HistorySignOffRow = ({ user, onView }) => {
+    const hasSignature = Boolean(String(user?.signature || "").trim());
+
+    return (
+        <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3">
+                <div
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${user.role === "maker"
+                        ? "bg-orange-100 text-orange-600"
+                        : "bg-blue-100 text-blue-600"
+                        }`}
+                >
+                    {user.role === "maker" ? (
+                        <User className="h-5 w-5" />
+                    ) : (
+                        <ShieldCheck className="h-5 w-5" />
+                    )}
+                </div>
+
+                <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        {user.label}
+                    </p>
+
+                    <p className="text-sm font-bold text-gray-900">
+                        {user.name}{" "}
+                        <span className="font-medium text-gray-500">
+                            ({user.designation})
+                        </span>
+                    </p>
+                </div>
+            </div>
+
+            <button
+                type="button"
+                onClick={() => onView(user)}
+                disabled={!hasSignature}
+                className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${hasSignature
+                    ? "border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                    : "cursor-not-allowed border border-gray-200 bg-gray-100 text-gray-400"
+                    }`}
+            >
+                <Eye className="h-3.5 w-3.5" />
+                View
+            </button>
+        </div>
+    );
+};
+
+const HistorySignOffSection = ({ checklist, attempts, onViewSignature }) => {
+    const users = getHistorySignOffUsers(checklist, attempts);
+
+    return (
+        <div className="mt-5 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+            <div className="mb-3">
+                <h3 className="text-sm font-bold text-gray-900">
+                    Sign Off
+                </h3>
+
+                <p className="mt-1 text-xs text-gray-500">
+                    Latest checklist signatures from Maker and Checker.
+                </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                <HistorySignOffRow
+                    user={users.maker}
+                    onView={onViewSignature}
+                />
+
+                <HistorySignOffRow
+                    user={users.checker}
+                    onView={onViewSignature}
+                />
+            </div>
+        </div>
+    );
+};
+
 
 
 // ─── Main Modal ───────────────────────────────────────────────
@@ -469,6 +750,7 @@ function SafetyChecklistHistoryModal({ open, onClose, checklistId, title }) {
     const [history, setHistory] = useState(null);
     const [expandKey, setExpandKey] = useState(0);
     const [defaultOpenAll, setDefaultOpenAll] = useState(false);
+    const [signatureUser, setSignatureUser] = useState(null);
 
     useEffect(() => {
         if (!open || !checklistId) return;
@@ -477,6 +759,7 @@ function SafetyChecklistHistoryModal({ open, onClose, checklistId, title }) {
         const loadHistory = async () => {
             setLoading(true);
             setHistory(null);
+            setSignatureUser(null);
             try {
                 const res = await getSafetyChecklistHistory(checklistId);
                 if (!alive) return;
@@ -540,6 +823,14 @@ function SafetyChecklistHistoryModal({ open, onClose, checklistId, title }) {
         setExpandKey((k) => k + 1);
     };
 
+    const handleClose = () => {
+        setHistory(null);
+        setDefaultOpenAll(false);
+        setExpandKey(0);
+        setSignatureUser(null);
+        onClose();
+    };
+
     return (
         <div className="fixed inset-0 z-[201] flex items-center justify-center bg-black/50 p-3">
             <div className="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl">
@@ -561,7 +852,7 @@ function SafetyChecklistHistoryModal({ open, onClose, checklistId, title }) {
                     </div>
                     <button
                         type="button"
-                        onClick={onClose}
+                        onClick={handleClose}
                         className="mt-0.5 shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                     >
                         <X className="h-5 w-5" />
@@ -648,19 +939,34 @@ function SafetyChecklistHistoryModal({ open, onClose, checklistId, title }) {
                             ))}
                         </div>
                     )}
+
+                    {!loading && history?.checklist && (
+                        <HistorySignOffSection
+                            checklist={history.checklist}
+                            attempts={attempts}
+                            onViewSignature={setSignatureUser}
+                        />
+                    )}
                 </div>
 
                 {/* ── Footer ── */}
                 <div className="flex items-center justify-end border-t bg-muted/20 px-6 py-3">
                     <button
                         type="button"
-                        onClick={onClose}
+                        onClick={handleClose}
                         className="rounded-lg border border-border bg-white px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
                     >
                         Close
                     </button>
                 </div>
             </div>
+
+            <SignatureViewModal
+                open={!!signatureUser}
+                user={signatureUser}
+                onClose={() => setSignatureUser(null)}
+            />
+
         </div>
     );
 }

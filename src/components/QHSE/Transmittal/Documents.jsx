@@ -63,6 +63,30 @@ import AllDocumentTracker from "../DMS/AllDocumentTracker";
 import DCPProposal from "../DMS/DCP";
 import InHouseTestReportRegister from "../MTP&MTR/InHouseTestReportRegister";
 import ThirdPartyTestReportRegister from "../MTP&MTR/ThirdPartyTestReportRegister";
+import AccidentReport from "../IncidentAccidentLTIRecords/AccidentReport/AccidentReport";
+import AccidentRegister from "../IncidentAccidentLTIRecords/AccidentReport/AccidentRegister";
+import { InjuryReportForm } from "../IncidentAccidentLTIRecords/IncidentAccidentLTI/InjuryReportForm";
+import { InjuryRegister } from "../IncidentAccidentLTIRecords/IncidentAccidentLTI/InjuryRegister";
+import ToolboxTalksAttendanceSheet from "../TBT/HSE-TBTRecord/ToolboxTalksAttendanceSheet";
+import TrainingAttendanceSheet from "../TBT/HSE-TBTRecord/TrainingAttendanceSheet";
+import ToolboxRegister from "../TBT/HSE-TBTRecord/ToolboxRegister";
+
+import TrainingQualityRegister from "../TBT/TrainingRecords/TrainingQualityRegister";
+import TrainingHSERegister from "../TBT/TrainingRecords/TrainingHSERegister";
+
+import Induction from "../Induction/Induction";
+import InductionRegister from "../Induction/InductionRegister";
+
+import HseActivityTracker from "../HseReports/HseActivityTracker";
+import ComplianceTracker from "../HseReports/ComplianceTracker";
+
+import HSEChecklist from "../HseReports/HSEChecklist";
+import HSERequirements from "../HseReports/HSERequirements";
+import HSEMonthlyReport from "../HseReports/HSEMonthlyReport";
+
+import CalibrationRegister from "../MeasuringAndValodation/CalibrationRegister";
+
+// impoer HSEMonthlyReport
 
 const RESOURCES_ROOT_NAME = "Resources";
 const RESOURCES_DEFAULT_SUBFOLDERS = ["Minimum Manpower", "QC Assets"];
@@ -1462,6 +1486,182 @@ function DocumentManager() {
     return parentName.includes("mock drill");
   }, [currentFolder, folderMap]);
 
+  const isAccidentReportFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Accident Report",
+      "Accident Reports",
+    ]);
+  }, [currentFolder]);
+
+  const isAccidentRegisterFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Accident Register",
+      "Accident Registers",
+      "Incident & Accident Register",
+      "Incident and Accident Register",
+    ]);
+  }, [currentFolder]);
+
+  const isInjuryReportFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Record of Injuries, illness & LTI",
+      "Record of Injuries illness LTI",
+      "Record of Injuries, Illness and LTI",
+      "Injury Report",
+      "Injury Report Form",
+    ]);
+  }, [currentFolder]);
+
+  const isInjuryRegisterFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Injuries, illness & LTI - Register",
+      "Injuries illness LTI Register",
+      "Injuries, Illness and LTI Register",
+      "Injury Register",
+      "LTI Register",
+    ]);
+  }, [currentFolder]);
+
+  const isToolboxTalksAttendanceSheetFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Toolbox Talks Attendance Sheet",
+      "Toolbox Talk Attendance Sheet",
+      "Toolbox Talks Record & Attendance Sheet",
+      "TBT Attendance Sheet",
+    ]);
+  }, [currentFolder]);
+
+  const isTrainingAttendanceSheetFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Training Attendance Sheet",
+      "Training Attendance",
+      "Training Record & Attendance Sheet",
+    ]);
+  }, [currentFolder]);
+
+
+  const isTrainingQualityRegisterFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Training Record Register - Quality",
+      "training record register - quality",
+    ]);
+  }, [currentFolder]);
+
+  const isTrainingHSERegisterFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Training Record Register - HSE",
+      "training record register - hse",
+      // "Training Records - HSE",
+      // "training records - hse"
+    ]);
+  }, [currentFolder]);
+
+  const isInductionAttendanceFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Attendance Form- Site Induction (HSE)",
+      "attendance form- site induction (hse)"
+    ]);
+  }, [currentFolder]);
+
+  const isToolboxRegisterFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Toolbox Talks (HSE) Register",
+      "Toolbox Talk (HSE) Register",
+      "Toolbox Talks HSE Register",
+      "Toolbox Talk HSE Register",
+      "TBT Register",
+    ]);
+  }, [currentFolder]);
+
+
+  const isSiteHSEInductionRegisterFolder = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Site HSE Induction Register",
+      "site hse induction register",
+    ]);
+  }, [currentFolder]);
+
+  const isMonthlyActivityPlan = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "hse monthly activity plan tracker",
+      "HSE Monthly Activity Plan Tracker",
+    ]);
+  }, [currentFolder]);
+
+
+  const isComplianceTracker = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Degree of Compliance for HSE requirements",
+      "degree of compliance for hse requirements",
+    ])
+  }, [currentFolder])
+
+
+  const isHseChecklist = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Project HSE Score Checklist",
+      "project hse score checklist",
+    ]);
+  }, [currentFolder]);
+
+
+  const isHseRequirement = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "HSE requirements",
+      "hse requirements",
+    ]);
+  }, [currentFolder]);
+
+
+  const isHseMonthlyReport = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Daily HSE Report",
+      "daily hse report",
+    ])
+  })
+
+
+  const isCalibrationRegister = useMemo(() => {
+    if (!currentFolder) return false;
+
+    return includesAnyFolderName(currentFolder.name, [
+      "Calibration Register",
+      "calibration register",
+    ])
+  })
+
 
   const isConstructionChemicalsStockShelfLifeFolder = useMemo(() => {
     if (!currentFolder) return false;
@@ -1529,6 +1729,23 @@ function DocumentManager() {
     isStopWorkNoticeFolder ||
     isSafetyCommitteeMeetingAgendaFolder ||
     isMockDrillObservationReportFolder ||
+    isAccidentReportFolder ||
+    isAccidentRegisterFolder ||
+    isInjuryReportFolder ||
+    isInjuryRegisterFolder ||
+    isToolboxTalksAttendanceSheetFolder ||
+    isTrainingAttendanceSheetFolder ||
+    isToolboxRegisterFolder ||
+    isTrainingQualityRegisterFolder ||
+    isTrainingHSERegisterFolder ||
+    isInductionAttendanceFolder ||
+    isSiteHSEInductionRegisterFolder ||
+    isMonthlyActivityPlan ||
+    isComplianceTracker ||
+    isHseChecklist ||
+    isHseRequirement ||
+    isHseMonthlyReport ||
+    isCalibrationRegister ||
     isConstructionChemicalsStockShelfLifeFolder ||
     isInHouseTestReportRegisterFolder ||
     isThirdPartyTestReportRegisterFolder ||
@@ -1896,6 +2113,16 @@ function DocumentManager() {
       isStopWorkNoticeFolder ||
       isSafetyCommitteeMeetingAgendaFolder ||
       isMockDrillObservationReportFolder ||
+      isAccidentReportFolder ||
+      isAccidentRegisterFolder ||
+      isInjuryReportFolder ||
+      isInjuryRegisterFolder ||
+      isToolboxTalksAttendanceSheetFolder ||
+      isTrainingAttendanceSheetFolder ||
+      isToolboxRegisterFolder ||
+      isTrainingQualityRegisterFolder ||
+      isTrainingHSERegisterFolder ||
+      isSiteHSEInductionRegisterFolder ||
       isConstructionChemicalsStockShelfLifeFolder ||
       isInHouseTestReportRegisterFolder ||
       isThirdPartyTestReportRegisterFolder ||
@@ -1973,6 +2200,17 @@ function DocumentManager() {
     isInternalNcrFolder ||
     isExternalNcrFolder ||
     isExternalObservationMechanismFolder ||
+    isToolboxRegisterFolder ||
+    isTrainingQualityRegisterFolder ||
+    isTrainingHSERegisterFolder ||
+    isInductionAttendanceFolder ||
+    isSiteHSEInductionRegisterFolder ||
+    isMonthlyActivityPlan ||
+    isComplianceTracker ||
+    isHseChecklist ||
+    isHseRequirement ||
+    isHseMonthlyReport ||
+    isCalibrationRegister ||
     isInHouseTestReportRegisterFolder ||
     isThirdPartyTestReportRegisterFolder ||
     isDefectRepairingRequestFolder;
@@ -2454,6 +2692,131 @@ function DocumentManager() {
                 />
               )}
 
+              {isAccidentReportFolder && (
+                <AccidentReport
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                />
+              )}
+
+              {isAccidentRegisterFolder && (
+                <AccidentRegister
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
+              {isInjuryReportFolder && (
+                <InjuryReportForm
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                />
+              )}
+
+              {isInjuryRegisterFolder && (
+                <InjuryRegister
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
+              {isToolboxTalksAttendanceSheetFolder && (
+                <ToolboxTalksAttendanceSheet
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                />
+              )}
+
+              {isTrainingAttendanceSheetFolder && (
+                <TrainingAttendanceSheet
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                />
+              )}
+
+              {isTrainingQualityRegisterFolder && (
+                <TrainingQualityRegister />
+              )}
+
+              {isTrainingHSERegisterFolder && (
+                <TrainingHSERegister />
+              )}
+
+              {isToolboxRegisterFolder && (
+                <ToolboxRegister
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
+
+              {isInductionAttendanceFolder && (
+                <Induction
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
+              {isSiteHSEInductionRegisterFolder && (
+                <InductionRegister
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
+
+              {isMonthlyActivityPlan && (
+                <HseActivityTracker
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
+              {isComplianceTracker && (
+                <ComplianceTracker
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
+              {isHseChecklist && (
+                <HSEChecklist
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
+              {isHseRequirement && (
+                <HSERequirements
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
+              {isHseMonthlyReport && (
+                <HSEMonthlyReport
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
+
+              {isCalibrationRegister && (
+                <CalibrationRegister
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                  documents={currentFolder.documents || []}
+                />
+              )}
 
               {isConstructionChemicalsStockShelfLifeFolder && (
                 <ConstructionChemicalsStockShelfLifeRecord

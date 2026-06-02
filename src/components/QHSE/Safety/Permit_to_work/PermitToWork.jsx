@@ -50,29 +50,180 @@ function PermitToWork() {
 
   const currentUserId = resolveCurrentUserId?.() || null;
 
-  const normalizeUsers = (users) => {
-    return (users || []).map((u) => ({
-      id: u.id,
-      name: u.first_name
-        ? `${u.first_name} ${u.last_name || ""}`.trim()
-        : u.name || u.username || `User ${u.id}`,
-      role:
-        u.role ||
-        (Array.isArray(u.roles) ? u.roles[0] : "") ||
-        u.role_name ||
-        u.user_role ||
-        u.designation ||
-        "",
-    }));
+  // const normalizeUsers = (users) => {
+  //   return (users || []).map((u) => ({
+  //     id: u.id,
+  //     name: u.first_name
+  //       ? `${u.first_name} ${u.last_name || ""}`.trim()
+  //       : u.name || u.username || `User ${u.id}`,
+  //     role:
+  //       u.role ||
+  //       (Array.isArray(u.roles) ? u.roles[0] : "") ||
+  //       u.role_name ||
+  //       u.user_role ||
+  //       u.designation ||
+  //       "",
+  //   }));
+  // };
+
+
+
+  const toText = (value) => {
+    if (value === null || value === undefined) return "";
+
+    if (Array.isArray(value)) {
+      return value.map(toText).filter(Boolean).join(" ");
+    }
+
+    if (typeof value === "object") {
+      return (
+        value.name ||
+        value.role_name ||
+        value.role ||
+        value.label ||
+        value.title ||
+        value.code ||
+        value.designation ||
+        value.username ||
+        ""
+      );
+    }
+
+    return String(value);
   };
 
-
+  
   const normalizeRole = (role = "") =>
     String(role || "")
       .toLowerCase()
       .replaceAll("_", " ")
       .replaceAll("-", " ")
+      .replace(/\s+/g, " ")
       .trim();
+
+  const extractUsersList = (response) => {
+    const data = response?.data ?? response;
+
+    if (Array.isArray(data)) return data;
+    if (Array.isArray(data?.results)) return data.results;
+    if (Array.isArray(data?.users)) return data.users;
+    if (Array.isArray(data?.data)) return data.data;
+    if (Array.isArray(data?.members)) return data.members;
+    if (Array.isArray(data?.project_users)) return data.project_users;
+    if (Array.isArray(data?.organization_users)) return data.organization_users;
+    if (Array.isArray(data?.employees)) return data.employees;
+
+    return [];
+  };
+
+  const normalizeUsers = (users) => {
+    return (users || [])
+      .map((row) => {
+        const user =
+          row.user ||
+          row.employee ||
+          row.member ||
+          row.profile?.user ||
+          row;
+
+        const id =
+          user.id ||
+          row.user_id ||
+          row.employee_id ||
+          row.member_id ||
+          row.assigned_user_id ||
+          row.id;
+
+        const name =
+          user.first_name || user.last_name
+            ? `${user.first_name || ""} ${user.last_name || ""}`.trim()
+            : user.name ||
+            user.full_name ||
+            user.username ||
+            row.name ||
+            row.full_name ||
+            row.username ||
+            `User ${id}`;
+
+        const role = [
+          row.role,
+          row.roles,
+          row.role_name,
+          row.user_role,
+          row.designation,
+          row.position,
+          row.project_role,
+          row.assigned_role_name,
+          row.group,
+          row.groups,
+
+          user.role,
+          user.roles,
+          user.role_name,
+          user.user_role,
+          user.designation,
+          user.position,
+          user.project_role,
+          user.group,
+          user.groups,
+
+          user.profile?.role,
+          user.profile?.roles,
+          user.profile?.role_name,
+          user.employee_profile?.role,
+          user.employee_profile?.role_name,
+        ]
+          .map(toText)
+          .filter(Boolean)
+          .join(" ");
+
+        return {
+          id,
+          name,
+          role,
+          normalizedRole: normalizeRole(role),
+        };
+      })
+      .filter((u) => u.id);
+  };
+
+  const roleMatches = (userRole, requiredRole) => {
+    const userRoleText = normalizeRole(userRole);
+    const requiredRoleText = normalizeRole(requiredRole);
+
+    if (!requiredRoleText) return true;
+    if (!userRoleText) return false;
+
+    if (userRoleText.includes(requiredRoleText)) return true;
+    if (requiredRoleText.includes(userRoleText)) return true;
+
+    // safer fallback for your PTW role names
+    if (requiredRoleText.includes("checker") && userRoleText.includes("checker")) {
+      return true;
+    }
+
+    if (
+      requiredRoleText.includes("supervisor") &&
+      userRoleText.includes("supervisor")
+    ) {
+      return true;
+    }
+
+    return false;
+  };
+
+  const getUsersForStage = (roleName) => {
+    return organizationUsers.filter((u) => roleMatches(u.role, roleName));
+  };
+
+
+
+  // const normalizeRole = (role = "") =>
+  //   String(role || "")
+  //     .toLowerCase()
+  //     .replaceAll("_", " ")
+  //     .replaceAll("-", " ")
+  //     .trim();
 
   const getCurrentUserRoleName = () => {
     try {
@@ -177,12 +328,15 @@ function PermitToWork() {
           ? templatesRes.data
           : templatesRes?.data?.results || [];
 
-        const usersList = Array.isArray(usersRes?.data)
-          ? usersRes.data
-          : usersRes?.data?.results || [];
+        const usersList = extractUsersList(usersRes);
+
+        const normalizedUsers = normalizeUsers(usersList);
+
+        console.log("PTW raw users response:", usersRes?.data);
+        console.log("PTW normalized users:", normalizedUsers);
 
         setTemplates(templateList);
-        setOrganizationUsers(normalizeUsers(usersList));
+        setOrganizationUsers(normalizedUsers);
       } catch (err) {
         toast.error(err?.response?.data?.detail || "Failed to load PTW setup data.");
       }
@@ -448,15 +602,15 @@ function PermitToWork() {
     });
   };
 
-  const getUsersForStage = (roleName) => {
-    if (!roleName) return organizationUsers;
+  // const getUsersForStage = (roleName) => {
+  //   if (!roleName) return organizationUsers;
 
-    return organizationUsers.filter((u) =>
-      String(u.role || "")
-        .toLowerCase()
-        .includes(String(roleName).toLowerCase())
-    );
-  };
+  //   return organizationUsers.filter((u) =>
+  //     String(u.role || "")
+  //       .toLowerCase()
+  //       .includes(String(roleName).toLowerCase())
+  //   );
+  // };
 
   const handleStageAssignmentUserChange = (flowStageId, userId) => {
     const user = organizationUsers.find((u) => String(u.id) === String(userId));
@@ -1075,7 +1229,11 @@ function PermitToWork() {
                   <option value="">Select user</option>
 
                   {getUsersForStage(initialAssignRole).length === 0 ? (
-                    <option disabled>No users available for this role</option>
+                    <option disabled>
+                      {organizationUsers.length === 0
+                        ? "No users loaded for this project/organization"
+                        : `No ${initialAssignRole} users available`}
+                    </option>
                   ) : (
                     getUsersForStage(initialAssignRole).map((u) => (
                       <option key={u.id} value={u.id}>

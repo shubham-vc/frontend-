@@ -580,53 +580,412 @@ const applyChecklistFilters = (list, filters) => {
 };
 
 
-const ReportHeaderInfoCard = ({ detail }) => {
-    const meta =
-        detail?.report_header_meta ||
-        detail?.safety_report_meta ||
-        detail?.report_meta ||
-        {};
+// const ReportHeaderInfoCard = ({ detail }) => {
+//     const meta =
+//         detail?.report_header_meta ||
+//         detail?.safety_report_meta ||
+//         detail?.report_meta ||
+//         {};
 
-    const rows = [
-        ["Format No.", meta.format_no],
-        ["Revision No.", meta.revision_no],
-        ["Issued Date", meta.issued_date],
-        ["Revision Date", meta.revision_date],
-        ["Project", meta.project],
-        ["Inspection Report No.", meta.inspection_report_no],
-        ["Name of Contractor", meta.name_of_contractor],
-        ["Date of Inspection", meta.date_of_inspection],
-        ["Make / Model", meta.make_model],
-        ["Identification No.", meta.identification_no],
-        ["Location", meta.location],
-        ["Name of Operator", meta.name_of_operator],
-    ];
+//     const rows = [
+//         ["Format No.", meta.format_no],
+//         ["Revision No.", meta.revision_no],
+//         ["Issued Date", meta.issued_date],
+//         ["Revision Date", meta.revision_date],
+//         ["Project", meta.project],
+//         ["Inspection Report No.", meta.inspection_report_no],
+//         ["Name of Contractor", meta.name_of_contractor],
+//         ["Date of Inspection", meta.date_of_inspection],
+//         ["Make / Model", meta.make_model],
+//         ["Identification No.", meta.identification_no],
+//         ["Location", meta.location],
+//         ["Name of Operator", meta.name_of_operator],
+//     ];
 
-    return (
-        <div className="mb-6 rounded-xl border bg-card p-5 shadow-sm">
-            <h2 className="mb-4 text-sm font-bold text-foreground">
-                Checklist Details
-            </h2>
+//     return (
+//         <div className="mb-6 rounded-xl border bg-card p-5 shadow-sm">
+//             <h2 className="mb-4 text-sm font-bold text-foreground">
+//                 Checklist Details
+//             </h2>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {rows.map(([label, value]) => (
-                    <div
-                        key={label}
-                        className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2"
-                    >
-                        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                            {label}
-                        </p>
-                        <p className="mt-1 break-words text-sm font-semibold text-foreground">
-                            {String(value || "").trim() || "—"}
-                        </p>
-                    </div>
-                ))}
-            </div>
-        </div>
-    );
-};
+//             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+//                 {rows.map(([label, value]) => (
+//                     <div
+//                         key={label}
+//                         className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2"
+//                     >
+//                         <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+//                             {label}
+//                         </p>
+//                         <p className="mt-1 break-words text-sm font-semibold text-foreground">
+//                             {String(value || "").trim() || "—"}
+//                         </p>
+//                     </div>
+//                 ))}
+//             </div>
+//         </div>
+//     );
+// };
 
+
+// const formatTodayDDMMYYYY = () => {
+//     const now = new Date();
+//     const dd = String(now.getDate()).padStart(2, "0");
+//     const mm = String(now.getMonth() + 1).padStart(2, "0");
+//     const yyyy = now.getFullYear();
+
+//     return `${dd}-${mm}-${yyyy}`;
+// };
+
+// const ReadOnlyHeaderField = ({ label, value }) => (
+//     <div className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
+//         <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+//             {label}
+//         </p>
+//         <p className="mt-1 break-words text-sm font-semibold text-foreground">
+//             {String(value || "").trim() || "—"}
+//         </p>
+//     </div>
+// );
+
+// const EditableHeaderInput = ({ label, value, onChange, placeholder }) => (
+//     <div>
+//         <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+//             {label}
+//         </label>
+//         <input
+//             type="text"
+//             value={value || ""}
+//             onChange={(e) => onChange(e.target.value)}
+//             className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+//             placeholder={placeholder}
+//         />
+//     </div>
+// );
+
+// const ReportHeaderCreateCard = ({
+//     selectedTemplate,
+//     reportMeta,
+//     setReportMeta,
+//     projectId,
+//     currentUserProfile,
+//     isInternalMaker,
+//     contractors,
+//     contractorsLoading,
+// }) => {
+//     const templateMeta = selectedTemplate?.report_header_meta || {};
+
+//     const reportPrefix = String(
+//         templateMeta.inspection_report_prefix ||
+//         templateMeta.inspection_report_no ||
+//         ""
+//     )
+//         .trim()
+//         .replace(/-$/, "");
+
+//     const externalContractorName =
+//         currentUserProfile?.contractor_name ||
+//         templateMeta.name_of_contractor ||
+//         "";
+
+//     return (
+//         <div className="mb-4 rounded-xl border bg-card p-5 shadow-sm">
+//             <div className="mb-4">
+//                 <h3 className="text-sm font-semibold text-foreground">
+//                     Inspection Details
+//                 </h3>
+//                 {/* <p className="mt-1 text-xs text-muted-foreground">
+//                     Report header details. Only input fields are editable.
+//                 </p> */}
+//             </div>
+
+//             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+//                 <ReadOnlyHeaderField
+//                     label="Format No."
+//                     value={templateMeta.format_no}
+//                 />
+
+//                 <ReadOnlyHeaderField
+//                     label="Revision No."
+//                     value={templateMeta.revision_no || "R01"}
+//                 />
+
+//                 <ReadOnlyHeaderField
+//                     label="Issued Date"
+//                     value={templateMeta.issued_date}
+//                 />
+
+//                 <ReadOnlyHeaderField
+//                     label="Revision Date"
+//                     value={templateMeta.revision_date}
+//                 />
+
+//                 <ReadOnlyHeaderField
+//                     label="Project"
+//                     value={templateMeta.project || (projectId ? `Project ${projectId}` : "")}
+//                 />
+
+//                 <ReadOnlyHeaderField
+//                     label="Inspection Report No."
+//                     value={
+//                         reportPrefix
+//                             ? `${reportPrefix}-Auto`
+//                             : "Auto-generated on submit"
+//                     }
+//                 />
+
+//                 <ReadOnlyHeaderField
+//                     label="Date of Inspection"
+//                     value={formatTodayDDMMYYYY()}
+//                 />
+
+//                 {isInternalMaker ? (
+//                     <div>
+//                         <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+//                             Name of Contractor
+//                         </label>
+
+//                         <select
+//                             value={reportMeta.name_of_contractor}
+//                             onChange={(e) =>
+//                                 setReportMeta((prev) => ({
+//                                     ...prev,
+//                                     name_of_contractor: e.target.value,
+//                                 }))
+//                             }
+//                             disabled={contractorsLoading}
+//                             className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+//                         >
+//                             <option value="">
+//                                 {contractorsLoading
+//                                     ? "Loading contractors..."
+//                                     : "Select Contractor"}
+//                             </option>
+
+//                             {contractors.map((contractor) => {
+//                                 const name =
+//                                     typeof contractor === "string"
+//                                         ? contractor
+//                                         : contractor?.name || contractor?.contractor_name || "";
+
+//                                 if (!name) return null;
+
+//                                 return (
+//                                     <option key={name} value={name}>
+//                                         {name}
+//                                     </option>
+//                                 );
+//                             })}
+//                         </select>
+
+//                         {!contractorsLoading && contractors.length === 0 && (
+//                             <p className="mt-1 text-xs text-red-500">
+//                                 No contractor found in this project.
+//                             </p>
+//                         )}
+//                     </div>
+//                 ) : (
+//                     <ReadOnlyHeaderField
+//                         label="Name of Contractor"
+//                         value={externalContractorName}
+//                     />
+//                 )}
+
+//                 <EditableHeaderInput
+//                     label="Make / Model"
+//                     value={reportMeta.make_model}
+//                     placeholder="Enter make / model"
+//                     onChange={(value) =>
+//                         setReportMeta((prev) => ({
+//                             ...prev,
+//                             make_model: value,
+//                         }))
+//                     }
+//                 />
+
+//                 <EditableHeaderInput
+//                     label="Identification No."
+//                     value={reportMeta.identification_no}
+//                     placeholder="Enter identification no."
+//                     onChange={(value) =>
+//                         setReportMeta((prev) => ({
+//                             ...prev,
+//                             identification_no: value,
+//                         }))
+//                     }
+//                 />
+
+//                 <EditableHeaderInput
+//                     label="Location"
+//                     value={reportMeta.location}
+//                     placeholder="Enter location"
+//                     onChange={(value) =>
+//                         setReportMeta((prev) => ({
+//                             ...prev,
+//                             location: value,
+//                         }))
+//                     }
+//                 />
+
+//                 <EditableHeaderInput
+//                     label="Name of Operator"
+//                     value={reportMeta.name_of_operator}
+//                     placeholder="Enter operator name"
+//                     onChange={(value) =>
+//                         setReportMeta((prev) => ({
+//                             ...prev,
+//                             name_of_operator: value,
+//                         }))
+//                     }
+//                 />
+//             </div>
+
+//             {isInternalMaker && (
+//                 <p className="mt-3 text-xs text-gray-500">
+//                     Select the Contractor Name accordingly.
+//                 </p>
+//             )}
+//         </div>
+//     );
+// };
+
+
+
+
+const LEGACY_HEADER_FIELDS = [
+    {
+        key: "format_no",
+        label: "Format No.",
+        source: "TEMPLATE_FIXED",
+        input_type: "text",
+        system_key: "",
+        editable_by_maker: false,
+        row_index: 1,
+        column_index: 1,
+        order_index: 1,
+    },
+    {
+        key: "revision_no",
+        label: "Revision No.",
+        source: "TEMPLATE_FIXED",
+        input_type: "text",
+        system_key: "",
+        editable_by_maker: false,
+        row_index: 1,
+        column_index: 2,
+        order_index: 2,
+    },
+    {
+        key: "issued_date",
+        label: "Issued Date",
+        source: "TEMPLATE_FIXED",
+        input_type: "date",
+        system_key: "",
+        editable_by_maker: false,
+        row_index: 2,
+        column_index: 1,
+        order_index: 3,
+    },
+    {
+        key: "revision_date",
+        label: "Revision Date",
+        source: "TEMPLATE_FIXED",
+        input_type: "date",
+        system_key: "",
+        editable_by_maker: false,
+        row_index: 2,
+        column_index: 2,
+        order_index: 4,
+    },
+    {
+        key: "project",
+        label: "Project",
+        source: "PROJECT_CONTEXT",
+        input_type: "text",
+        system_key: "project_name",
+        editable_by_maker: false,
+        row_index: 3,
+        column_index: 1,
+        order_index: 5,
+    },
+    {
+        key: "inspection_report_no",
+        label: "Inspection Report No.",
+        source: "SYSTEM_GENERATED",
+        input_type: "text",
+        system_key: "report_no",
+        editable_by_maker: false,
+        row_index: 3,
+        column_index: 2,
+        order_index: 6,
+    },
+    {
+        key: "name_of_contractor",
+        label: "Name of Contractor",
+        source: "MAKER_INPUT",
+        input_type: "text",
+        system_key: "",
+        editable_by_maker: true,
+        row_index: 4,
+        column_index: 1,
+        order_index: 7,
+    },
+    {
+        key: "date_of_inspection",
+        label: "Date of Inspection",
+        source: "SYSTEM_GENERATED",
+        input_type: "date",
+        system_key: "inspection_date",
+        editable_by_maker: false,
+        row_index: 4,
+        column_index: 2,
+        order_index: 8,
+    },
+    {
+        key: "make_model",
+        label: "Make / Model",
+        source: "MAKER_INPUT",
+        input_type: "text",
+        system_key: "",
+        editable_by_maker: true,
+        row_index: 5,
+        column_index: 1,
+        order_index: 9,
+    },
+    {
+        key: "identification_no",
+        label: "Identification No.",
+        source: "MAKER_INPUT",
+        input_type: "text",
+        system_key: "",
+        editable_by_maker: true,
+        row_index: 5,
+        column_index: 2,
+        order_index: 10,
+    },
+    {
+        key: "location",
+        label: "Location",
+        source: "MAKER_INPUT",
+        input_type: "text",
+        system_key: "",
+        editable_by_maker: true,
+        row_index: 6,
+        column_index: 1,
+        order_index: 11,
+    },
+    {
+        key: "name_of_operator",
+        label: "Name of Operator",
+        source: "MAKER_INPUT",
+        input_type: "text",
+        system_key: "",
+        editable_by_maker: true,
+        row_index: 6,
+        column_index: 2,
+        order_index: 12,
+    },
+];
 
 const formatTodayDDMMYYYY = () => {
     const now = new Date();
@@ -637,31 +996,274 @@ const formatTodayDDMMYYYY = () => {
     return `${dd}-${mm}-${yyyy}`;
 };
 
+const sortHeaderFields = (fields = []) =>
+    [...fields].sort(
+        (a, b) =>
+            Number(a.row_index || 0) - Number(b.row_index || 0) ||
+            Number(a.column_index || 0) - Number(b.column_index || 0) ||
+            Number(a.order_index || 0) - Number(b.order_index || 0)
+    );
+
+const buildLegacyHeaderFields = (meta = {}) =>
+    LEGACY_HEADER_FIELDS.map((field) => ({
+        ...field,
+        default_value: String(meta?.[field.key] || "").trim(),
+        required: false,
+        visible_in_report: true,
+        visible_in_preview: true,
+        validation_config: {},
+    }));
+
+const getTemplateHeaderFields = (template) => {
+    const configuredFields = Array.isArray(template?.header_fields)
+        ? template.header_fields
+        : [];
+
+    if (configuredFields.length > 0) {
+        return sortHeaderFields(configuredFields);
+    }
+
+    return sortHeaderFields(
+        buildLegacyHeaderFields(template?.report_header_meta || {})
+    );
+};
+
+const getChecklistResolvedHeaderFields = (detail) => {
+    const configuredFields = Array.isArray(detail?.report_header_fields)
+        ? detail.report_header_fields
+        : [];
+
+    if (configuredFields.length > 0) {
+        return sortHeaderFields(configuredFields);
+    }
+
+    const meta =
+        detail?.report_header_meta ||
+        detail?.safety_report_meta ||
+        detail?.report_meta ||
+        {};
+
+    return sortHeaderFields(
+        buildLegacyHeaderFields(meta).map((field) => ({
+            ...field,
+            value: String(meta?.[field.key] || "").trim(),
+        }))
+    );
+};
+
+const isEditableMakerField = (field) =>
+    field?.source === "MAKER_INPUT" &&
+    field?.editable_by_maker === true;
+
+const isRequiredMakerField = (field) => {
+    if (!isEditableMakerField(field)) {
+        return false;
+    }
+
+    /*
+        Business rule:
+        Any Maker-input field shown on the checklist creation form is mandatory
+        unless the setup explicitly marks it optional through validation_config.optional.
+    */
+    return field?.validation_config?.optional !== true;
+};
+
+const getExternalContractorName = (currentUserProfile = {}) =>
+    String(
+        currentUserProfile?.contractor_name ||
+        currentUserProfile?.contractor?.name ||
+        ""
+    ).trim();
+
+const buildInitialReportMeta = (template, currentUserProfile = {}) => {
+    const nextMeta = {};
+    const externalContractorName =
+        getExternalContractorName(currentUserProfile);
+
+    getTemplateHeaderFields(template)
+        .filter(isEditableMakerField)
+        .forEach((field) => {
+            let initialValue = String(field.default_value || "").trim();
+
+            if (field.key === "name_of_contractor" && externalContractorName) {
+                initialValue = externalContractorName;
+            }
+
+            nextMeta[field.key] = initialValue;
+        });
+
+    return nextMeta;
+};
+
+const getReportNumberPreview = (template) => {
+    const config = template?.report_number_config || {};
+    const legacyMeta = template?.report_header_meta || {};
+
+    const prefix = String(
+        config.prefix ||
+        legacyMeta.inspection_report_prefix ||
+        ""
+    )
+        .trim()
+        .replace(/-+$/, "");
+
+    const padding = Math.max(1, Number(config.padding || 2));
+
+    return prefix
+        ? `${prefix}-${String(1).padStart(padding, "0")}`
+        : "Auto-generated on submit";
+};
+
+const resolveTemplateFieldDisplayValue = ({
+    field,
+    selectedTemplate,
+    projectId,
+}) => {
+    const defaultValue = String(field?.default_value || "").trim();
+
+    if (field.source === "TEMPLATE_FIXED") {
+        return defaultValue;
+    }
+
+    if (field.source === "PROJECT_CONTEXT") {
+        if (field.system_key === "project_name") {
+            return (
+                defaultValue ||
+                selectedTemplate?.project_name ||
+                (projectId ? `Project ${projectId}` : "")
+            );
+        }
+
+        return defaultValue;
+    }
+
+    if (field.source === "SYSTEM_GENERATED") {
+        if (field.system_key === "report_no") {
+            return getReportNumberPreview(selectedTemplate);
+        }
+
+        if (
+            field.system_key === "inspection_date" ||
+            field.system_key === "created_date"
+        ) {
+            return formatTodayDDMMYYYY();
+        }
+
+        return "Auto-generated";
+    }
+
+    return defaultValue;
+};
+
 const ReadOnlyHeaderField = ({ label, value }) => (
     <div className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
         <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
             {label}
         </p>
+
         <p className="mt-1 break-words text-sm font-semibold text-foreground">
             {String(value || "").trim() || "—"}
         </p>
     </div>
 );
 
-const EditableHeaderInput = ({ label, value, onChange, placeholder }) => (
-    <div>
-        <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            {label}
-        </label>
-        <input
-            type="text"
-            value={value || ""}
-            onChange={(e) => onChange(e.target.value)}
-            className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
-            placeholder={placeholder}
-        />
-    </div>
-);
+const EditableHeaderInput = ({ field, value, onChange }) => {
+    const options = Array.isArray(field?.validation_config?.options)
+        ? field.validation_config.options
+        : [];
+
+    if (field.input_type === "select") {
+        return (
+            <div>
+                <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    {field.label}
+                    {isRequiredMakerField(field) ? (
+                        <span className="ml-0.5 text-red-500">*</span>
+                    ) : null}
+                </label>
+
+                <select
+                    value={value || ""}
+                    onChange={(e) => onChange(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                >
+                    <option value="">Select {field.label}</option>
+
+                    {options.map((option) => {
+                        const optionValue =
+                            typeof option === "string"
+                                ? option
+                                : option?.value || option?.label || "";
+
+                        const optionLabel =
+                            typeof option === "string"
+                                ? option
+                                : option?.label || option?.value || "";
+
+                        if (!optionValue) return null;
+
+                        return (
+                            <option key={optionValue} value={optionValue}>
+                                {optionLabel}
+                            </option>
+                        );
+                    })}
+                </select>
+            </div>
+        );
+    }
+
+    const inputType = ["date", "number"].includes(field.input_type)
+        ? field.input_type
+        : "text";
+
+    return (
+        <div>
+            <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                {field.label}
+                {isRequiredMakerField(field) ? (
+                    <span className="ml-0.5 text-red-500">*</span>
+                ) : null}
+            </label>
+
+            <input
+                type={inputType}
+                value={value || ""}
+                onChange={(e) => onChange(e.target.value)}
+                className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                placeholder={`Enter ${String(field.label || "").toLowerCase()}`}
+            />
+        </div>
+    );
+};
+
+const ReportHeaderInfoCard = ({ detail }) => {
+    const resolvedFields = getChecklistResolvedHeaderFields(detail).filter(
+        (field) => field.visible_in_preview !== false
+    );
+
+    return (
+        <div className="mb-6 rounded-xl border bg-card p-5 shadow-sm">
+            <h2 className="mb-4 text-sm font-bold text-foreground">
+                Checklist Details
+            </h2>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {resolvedFields.map((field) => (
+                    <ReadOnlyHeaderField
+                        key={field.key}
+                        label={field.label}
+                        value={
+                            field.value ??
+                            field.default_value ??
+                            ""
+                        }
+                    />
+                ))}
+            </div>
+        </div>
+    );
+};
 
 const ReportHeaderCreateCard = ({
     selectedTemplate,
@@ -673,20 +1275,9 @@ const ReportHeaderCreateCard = ({
     contractors,
     contractorsLoading,
 }) => {
-    const templateMeta = selectedTemplate?.report_header_meta || {};
-
-    const reportPrefix = String(
-        templateMeta.inspection_report_prefix ||
-        templateMeta.inspection_report_no ||
-        ""
-    )
-        .trim()
-        .replace(/-$/, "");
-
+    const configuredFields = getTemplateHeaderFields(selectedTemplate);
     const externalContractorName =
-        currentUserProfile?.contractor_name ||
-        templateMeta.name_of_contractor ||
-        "";
+        getExternalContractorName(currentUserProfile);
 
     return (
         <div className="mb-4 rounded-xl border bg-card p-5 shadow-sm">
@@ -694,160 +1285,134 @@ const ReportHeaderCreateCard = ({
                 <h3 className="text-sm font-semibold text-foreground">
                     Inspection Details
                 </h3>
+
                 <p className="mt-1 text-xs text-muted-foreground">
-                    Report header details. Only input fields are editable.
+                    Complete the inspection details below before answering the checklist questions. Required fields marked with * must be filled and will be included in the generated report.
                 </p>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <ReadOnlyHeaderField
-                    label="Format No."
-                    value={templateMeta.format_no}
-                />
+                {configuredFields.map((field) => {
+                    const editableByMaker = isEditableMakerField(field);
 
-                <ReadOnlyHeaderField
-                    label="Revision No."
-                    value={templateMeta.revision_no || "R01"}
-                />
-
-                <ReadOnlyHeaderField
-                    label="Issued Date"
-                    value={templateMeta.issued_date}
-                />
-
-                <ReadOnlyHeaderField
-                    label="Revision Date"
-                    value={templateMeta.revision_date}
-                />
-
-                <ReadOnlyHeaderField
-                    label="Project"
-                    value={templateMeta.project || (projectId ? `Project ${projectId}` : "")}
-                />
-
-                <ReadOnlyHeaderField
-                    label="Inspection Report No."
-                    value={
-                        reportPrefix
-                            ? `${reportPrefix}-Auto`
-                            : "Auto-generated on submit"
+                    if (!editableByMaker) {
+                        return (
+                            <ReadOnlyHeaderField
+                                key={field.key}
+                                label={field.label}
+                                value={resolveTemplateFieldDisplayValue({
+                                    field,
+                                    selectedTemplate,
+                                    projectId,
+                                })}
+                            />
+                        );
                     }
-                />
 
-                <ReadOnlyHeaderField
-                    label="Date of Inspection"
-                    value={formatTodayDDMMYYYY()}
-                />
+                    if (
+                        field.key === "name_of_contractor" &&
+                        isInternalMaker
+                    ) {
+                        return (
+                            <div key={field.key}>
+                                <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                                    {field.label}
+                                    {field.required ? " *" : ""}
+                                </label>
 
-                {isInternalMaker ? (
-                    <div>
-                        <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                            Name of Contractor
-                        </label>
+                                <select
+                                    value={reportMeta[field.key] || ""}
+                                    onChange={(e) =>
+                                        setReportMeta((prev) => ({
+                                            ...prev,
+                                            [field.key]: e.target.value,
+                                        }))
+                                    }
+                                    disabled={contractorsLoading}
+                                    className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                                >
+                                    <option value="">
+                                        {contractorsLoading
+                                            ? "Loading contractors..."
+                                            : "Select Contractor"}
+                                    </option>
 
-                        <select
-                            value={reportMeta.name_of_contractor}
-                            onChange={(e) =>
+                                    {contractors.map((contractor) => {
+                                        const name =
+                                            typeof contractor === "string"
+                                                ? contractor
+                                                : contractor?.name ||
+                                                contractor?.contractor_name ||
+                                                "";
+
+                                        if (!name) return null;
+
+                                        return (
+                                            <option key={name} value={name}>
+                                                {name}
+                                            </option>
+                                        );
+                                    })}
+                                </select>
+
+                                {!contractorsLoading &&
+                                    contractors.length === 0 && (
+                                        <p className="mt-1 text-xs text-red-500">
+                                            No contractor found in this project.
+                                        </p>
+                                    )}
+                            </div>
+                        );
+                    }
+
+                    if (
+                        field.key === "name_of_contractor" &&
+                        !isInternalMaker
+                    ) {
+                        return (
+                            <ReadOnlyHeaderField
+                                key={field.key}
+                                label={field.label}
+                                value={
+                                    reportMeta[field.key] ||
+                                    externalContractorName ||
+                                    field.default_value ||
+                                    ""
+                                }
+                            />
+                        );
+                    }
+
+                    return (
+                        <EditableHeaderInput
+                            key={field.key}
+                            field={field}
+                            value={reportMeta[field.key] || ""}
+                            onChange={(value) =>
                                 setReportMeta((prev) => ({
                                     ...prev,
-                                    name_of_contractor: e.target.value,
+                                    [field.key]: value,
                                 }))
                             }
-                            disabled={contractorsLoading}
-                            className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
-                        >
-                            <option value="">
-                                {contractorsLoading
-                                    ? "Loading contractors..."
-                                    : "Use organization name"}
-                            </option>
-
-                            {contractors.map((contractor) => {
-                                const name =
-                                    typeof contractor === "string"
-                                        ? contractor
-                                        : contractor?.name || contractor?.contractor_name || "";
-
-                                if (!name) return null;
-
-                                return (
-                                    <option key={name} value={name}>
-                                        {name}
-                                    </option>
-                                );
-                            })}
-                        </select>
-
-                        {!contractorsLoading && contractors.length === 0 && (
-                            <p className="mt-1 text-xs text-red-500">
-                                No contractor found in this project.
-                            </p>
-                        )}
-                    </div>
-                ) : (
-                    <ReadOnlyHeaderField
-                        label="Name of Contractor"
-                        value={externalContractorName}
-                    />
-                )}
-
-                <EditableHeaderInput
-                    label="Make / Model"
-                    value={reportMeta.make_model}
-                    placeholder="Enter make / model"
-                    onChange={(value) =>
-                        setReportMeta((prev) => ({
-                            ...prev,
-                            make_model: value,
-                        }))
-                    }
-                />
-
-                <EditableHeaderInput
-                    label="Identification No."
-                    value={reportMeta.identification_no}
-                    placeholder="Enter identification no."
-                    onChange={(value) =>
-                        setReportMeta((prev) => ({
-                            ...prev,
-                            identification_no: value,
-                        }))
-                    }
-                />
-
-                <EditableHeaderInput
-                    label="Location"
-                    value={reportMeta.location}
-                    placeholder="Enter location"
-                    onChange={(value) =>
-                        setReportMeta((prev) => ({
-                            ...prev,
-                            location: value,
-                        }))
-                    }
-                />
-
-                <EditableHeaderInput
-                    label="Name of Operator"
-                    value={reportMeta.name_of_operator}
-                    placeholder="Enter operator name"
-                    onChange={(value) =>
-                        setReportMeta((prev) => ({
-                            ...prev,
-                            name_of_operator: value,
-                        }))
-                    }
-                />
+                        />
+                    );
+                })}
             </div>
 
-            {isInternalMaker && (
-                <p className="mt-3 text-xs text-gray-500">
-                    If no contractor is selected, organization name will be used in the report.
-                </p>
-            )}
+            {isInternalMaker &&
+                configuredFields.some(
+                    (field) =>
+                        field.key === "name_of_contractor" &&
+                        isEditableMakerField(field)
+                ) && (
+                    <p className="mt-3 text-xs text-gray-500">
+                        Select the Contractor Name accordingly.
+                    </p>
+                )}
         </div>
     );
 };
+
 
 
 // ─────────────────────────────────────────────
@@ -866,13 +1431,7 @@ export default function MakerDashboard() {
     const [createAnswers, setCreateAnswers] = useState({});
     const [createRemarks, setCreateRemarks] = useState({});
     const [createMedia, setCreateMedia] = useState({});
-    const [reportMeta, setReportMeta] = useState({
-        make_model: "",
-        identification_no: "",
-        location: "",
-        name_of_operator: "",
-        name_of_contractor: "",
-    });
+    const [reportMeta, setReportMeta] = useState({});
 
     const [filters, setFilters] = useState({
         fromDate: "",
@@ -906,6 +1465,7 @@ export default function MakerDashboard() {
     const [historyChecklist, setHistoryChecklist] = useState(null);
 
     const [readonlyChecklist, setReadonlyChecklist] = useState(null);
+    const [readonlyPendingStatusLabel, setReadonlyPendingStatusLabel] = useState("Pending for Review");
 
     const currentUserType = String(currentUserProfile?.user_type || "").toUpperCase();
     const isInternalMaker = currentUserType === "INTERNAL";
@@ -1052,6 +1612,7 @@ export default function MakerDashboard() {
             setCreateAnswers({});
             setCreateRemarks({});
             setCreateMedia({});
+            setReportMeta({});
             return;
         }
 
@@ -1070,13 +1631,12 @@ export default function MakerDashboard() {
 
                 const headerMeta = data?.report_header_meta || {};
 
-                setReportMeta({
-                    make_model: headerMeta.make_model || "",
-                    identification_no: headerMeta.identification_no || "",
-                    location: headerMeta.location || "",
-                    name_of_operator: headerMeta.name_of_operator || "",
-                    name_of_contractor: "",
-                });
+                setReportMeta(
+                    buildInitialReportMeta(
+                        data,
+                        currentUserProfile
+                    )
+                );
 
                 const initialAnswers = {};
                 const initialRemarks = {};
@@ -1105,6 +1665,36 @@ export default function MakerDashboard() {
             alive = false;
         };
     }, [selectedTemplateId]);
+
+
+    useEffect(() => {
+        if (!selectedTemplate || isInternalMaker) {
+            return;
+        }
+
+        const contractorField = getTemplateHeaderFields(selectedTemplate).find(
+            (field) =>
+                field.key === "name_of_contractor" &&
+                isEditableMakerField(field)
+        );
+
+        if (!contractorField) {
+            return;
+        }
+
+        const externalContractorName =
+            getExternalContractorName(currentUserProfile);
+
+        if (!externalContractorName) {
+            return;
+        }
+
+        setReportMeta((previous) => ({
+            ...previous,
+            name_of_contractor:
+                previous.name_of_contractor || externalContractorName,
+        }));
+    }, [selectedTemplate, currentUserProfile, isInternalMaker]);
 
 
     useEffect(() => {
@@ -1145,9 +1735,27 @@ export default function MakerDashboard() {
         setCreateAnswers({});
         setCreateRemarks({});
         setCreateMedia({});
+        setReportMeta({});
         setContractors([]);
         setView("create");
     }
+
+    // const backFromCreate = () => {
+    //     setSelectedTemplateId("");
+    //     setSelectedTemplate(null);
+    //     setCreateAnswers({});
+    //     setCreateRemarks({});
+    //     setCreateMedia({});
+    //     setReportMeta({
+    //         make_model: "",
+    //         identification_no: "",
+    //         location: "",
+    //         name_of_operator: "",
+    //         name_of_contractor: "",
+    //     });
+    //     setView("dashboard");
+    // };
+
 
     const backFromCreate = () => {
         setSelectedTemplateId("");
@@ -1155,15 +1763,10 @@ export default function MakerDashboard() {
         setCreateAnswers({});
         setCreateRemarks({});
         setCreateMedia({});
-        setReportMeta({
-            make_model: "",
-            identification_no: "",
-            location: "",
-            name_of_operator: "",
-            name_of_contractor: "",
-        });
+        setReportMeta({});
         setView("dashboard");
     };
+
 
     // ── derived lists ───────────────────────────────────────────
     const isMakerTurn = (c) =>
@@ -1333,8 +1936,8 @@ export default function MakerDashboard() {
 
                 if (!sub) return;
 
-                initialRemarks[sub.id] =
-                    sub.latest_maker_remarks || sub.maker_remarks || "";
+                initialRemarks[sub.id] = "";
+                    // sub.latest_maker_remarks || sub.maker_remarks || "";
 
                 initialAnswers[sub.id] =
                     sub.latest_maker_answer || "";
@@ -1587,27 +2190,39 @@ export default function MakerDashboard() {
             return;
         }
 
-        const requiredReportFields = [
-            ["make_model", "Make / Model"],
-            ["identification_no", "Identification No."],
-            ["location", "Location"],
-            ["name_of_operator", "Name of Operator"],
-            ["name_of_contractor", "Name of Contractor"],
-        ];
-
-        // if (isInternalMaker) {
-        //     requiredReportFields.push([
-        //         "name_of_contractor",
-        //         "Contractor Name",
-        //     ]);
-        // }
-
-        const missingReportField = requiredReportFields.find(
-            ([key]) => !String(reportMeta[key] || "").trim()
+        const editableHeaderFields = getTemplateHeaderFields(selectedTemplate).filter(
+            isEditableMakerField
         );
 
-        if (missingReportField) {
-            showToast(`${missingReportField[1]} is required.`, "error");
+        const cleanReportMeta = {};
+
+        editableHeaderFields.forEach((field) => {
+            let value = String(
+                reportMeta[field.key] ??
+                field.default_value ??
+                ""
+            ).trim();
+
+            if (
+                field.key === "name_of_contractor" &&
+                !isInternalMaker
+            ) {
+                value =
+                    value ||
+                    getExternalContractorName(currentUserProfile);
+            }
+
+            cleanReportMeta[field.key] = value;
+        });
+
+        const missingRequiredField = editableHeaderFields.find(
+            (field) =>
+                isRequiredMakerField(field) &&
+                !String(cleanReportMeta[field.key] || "").trim()
+        );
+
+        if (missingRequiredField) {
+            showToast(`${missingRequiredField.label} is required.`, "error");
             return;
         }
 
@@ -1648,16 +2263,21 @@ export default function MakerDashboard() {
         formData.append("org_id", Number(orgId));
         formData.append("title", selectedTemplate.title || "Safety Checklist");
 
+        // formData.append(
+        //     "report_meta",
+        //     JSON.stringify({
+        //         make_model: reportMeta.make_model || "",
+        //         identification_no: reportMeta.identification_no || "",
+        //         location: reportMeta.location || "",
+        //         name_of_operator: reportMeta.name_of_operator || "",
+
+        //         name_of_contractor: reportMeta.name_of_contractor || "",
+        //     })
+        // );
+
         formData.append(
             "report_meta",
-            JSON.stringify({
-                make_model: reportMeta.make_model || "",
-                identification_no: reportMeta.identification_no || "",
-                location: reportMeta.location || "",
-                name_of_operator: reportMeta.name_of_operator || "",
-
-                name_of_contractor: reportMeta.name_of_contractor || "",
-            })
+            JSON.stringify(cleanReportMeta)
         );
 
         formData.append(
@@ -2275,14 +2895,14 @@ export default function MakerDashboard() {
                                     {[
                                         {
                                             label: "Pending Reviews",
-                                            icon: <Clock className="h-3.5 w-3.5 text-orange-500" />,
-                                            colorCls: "text-orange-600",
+                                            icon: <Clock className="h-3.5 w-3.5 text-yellow-500" />,
+                                            colorCls: "text-yellow-500",
                                             count: makerPendingReview.length,
                                         },
                                         {
                                             label: "Pending Rectifications",
-                                            icon: <CircleAlert className="h-3.5 w-3.5 text-red-500" />,
-                                            colorCls: "text-purple-600",
+                                            icon: <CircleAlert className="h-3.5 w-3.5 text-orange-500" />,
+                                            colorCls: "text-orange-500",
                                             count: makerPendingRectification.length,
                                         },
                                         {
@@ -2319,8 +2939,8 @@ export default function MakerDashboard() {
                                 {/* Pending for Review */}
                                 <div className="mb-6">
                                     <div className="mb-2 flex items-center gap-2">
-                                        <Clock className="h-4 w-4 text-muted-foreground" />
-                                        <h2 className="text-sm text-orange-500 font-semibold text-foreground sm:text-base">
+                                        <Clock className="h-4 w-4 text-yellow-500" />
+                                        <h2 className="text-sm text-yellow-500 font-semibold text-foreground sm:text-base">
                                             Pending for Review
                                         </h2>
                                         <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
@@ -2346,13 +2966,16 @@ export default function MakerDashboard() {
                                                     </div>
 
                                                     <div className="flex items-center gap-2">
-                                                        <span className="inline-flex items-center rounded-full bg-orange-100 px-3 py-1 text-xs font-semibold text-orange-700">
+                                                        <span className="inline-flex items-center rounded-full bg-yellow-100 px-3 py-1 text-xs font-semibold text-orange-700">
                                                             In Review
                                                         </span>
 
                                                         <button
                                                             type="button"
-                                                            onClick={() => setReadonlyChecklist(item)}
+                                                            onClick={() => {
+                                                                setReadonlyChecklist(item);
+                                                                setReadonlyPendingStatusLabel("Pending for Review");
+                                                            }}
                                                             className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                                                         >
                                                             View
@@ -2367,8 +2990,8 @@ export default function MakerDashboard() {
                                 {/* Pending for Rectification */}
                                 <div className="mb-6">
                                     <div className="mb-2 flex items-center gap-2">
-                                        <Send className="h-4 w-4 text-muted-foreground" />
-                                        <h2 className="text-sm text-red-500 font-semibold text-foreground sm:text-base">
+                                        <Send className="h-4 w-4 text-orange-500" />
+                                        <h2 className="text-sm text-orange-500 font-semibold text-foreground sm:text-base">
                                             Pending for Rectification
                                         </h2>
                                         <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
@@ -2399,8 +3022,8 @@ export default function MakerDashboard() {
                                                         <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                                                             <span
                                                                 className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ${canRectify
-                                                                    ? "bg-red-100 text-purple-700"
-                                                                    : "bg-orange-100 text-purple-700"
+                                                                    ? "bg-red-100 text-orange-500"
+                                                                    : "bg-orange-100 text-orange-500"
                                                                     }`}
                                                             >
                                                                 {canRectify ? "Rectification Pending" : "Rectifying"}
@@ -2417,7 +3040,10 @@ export default function MakerDashboard() {
                                                             ) : (
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => setReadonlyChecklist(item)}
+                                                                    onClick={() => {
+                                                                        setReadonlyChecklist(item);
+                                                                        setReadonlyPendingStatusLabel("Pending for Rectification");
+                                                                    }}
                                                                     className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                                                                 >
                                                                     View
@@ -2504,6 +3130,7 @@ export default function MakerDashboard() {
                 <SafetyChecklistReadonlyModal
                     open={!!readonlyChecklist}
                     checklistId={readonlyChecklist?.id}
+                    pendingStatusLabel={readonlyPendingStatusLabel}
                     onClose={() => setReadonlyChecklist(null)}
                 />
 

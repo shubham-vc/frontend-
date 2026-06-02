@@ -18,7 +18,7 @@ function UploadAndMapping({
     setActiveSheet,
     excelQuestions,
     setExcelQuestions,
-    manualQuestions,
+    manualQuestions,    
     setManualQuestions,
     onUploadComplete,
     onSheetChange,

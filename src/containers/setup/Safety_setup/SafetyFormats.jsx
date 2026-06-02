@@ -43,6 +43,27 @@ function getFormatNo(reportHeaderMeta) {
     );
 }
 
+
+// function getFormatNo(template) {
+//     const dynamicField = Array.isArray(template?.header_fields)
+//         ? template.header_fields.find((field) => field.key === "format_no")
+//         : null;
+
+//     if (dynamicField?.default_value) {
+//         return dynamicField.default_value;
+//     }
+
+//     const reportHeaderMeta = template?.report_header_meta || {};
+
+//     return (
+//         reportHeaderMeta.format_no ??
+//         reportHeaderMeta.format_no_ ??
+//         reportHeaderMeta.formatNumber ??
+//         null
+//     );
+// }
+
+
 function getCellValue(template, column, index, projectMap) {
     if (column.id === "sr_no") return index + 1;
     if (column.id === "actions") return null;
@@ -163,7 +184,7 @@ function SafetyFormats() {
         const q = searchQuery.trim().toLowerCase();
         return templates.filter((t) => {
             const title = (t.title ?? t.name ?? "").toString().toLowerCase();
-            const formatNo = (getFormatNo(t.report_header_meta) ?? t.template_code ?? t.id ?? "").toString().toLowerCase();
+            const formatNo = (getFormatNo(t.report_header_meta) ?? t.template_code ?? t.id ?? "").toString().toLowerCase(); //  getFormatNo(template)
             const category = (t.category_name ?? "").toString().toLowerCase();
             const projName = projectMap.get(t.project_id) ?? "";
             const status = (t.status ?? "").toString().toLowerCase();
