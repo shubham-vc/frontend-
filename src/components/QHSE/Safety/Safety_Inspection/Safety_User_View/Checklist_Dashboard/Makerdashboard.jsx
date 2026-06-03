@@ -34,6 +34,8 @@ import { getCurrentUserId } from "../../../../../../utils/UserUtils";
 import SafetyChecklistHistoryModal from "../../SafetyChecklistHistoryModal";
 import SafetyChecklistReadonlyModal from "../../SafetyChecklistReadonlyModal";
 
+import SafetyChecklistSignOffSection from "../../SafetyChecklistSignOffSection";
+
 const MAKER_QUEUE_STATUSES = [
     "Pending for Maker",
     "rejected_by_checker",
@@ -1937,7 +1939,7 @@ export default function MakerDashboard() {
                 if (!sub) return;
 
                 initialRemarks[sub.id] = "";
-                    // sub.latest_maker_remarks || sub.maker_remarks || "";
+                // sub.latest_maker_remarks || sub.maker_remarks || "";
 
                 initialAnswers[sub.id] =
                     sub.latest_maker_answer || "";
@@ -2848,6 +2850,11 @@ export default function MakerDashboard() {
                                         })}
                                     </div>
                                 )}
+
+                                <SafetyChecklistSignOffSection
+                                    detail={detail}
+                                    className="mt-6"
+                                />
 
                                 {makerEditableItems.length > 0 && (
                                     <div className="mt-6">

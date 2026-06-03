@@ -395,9 +395,7 @@ const SignOffRow = ({ user, onView }) => {
 
                     <p className="text-sm font-bold text-foreground">
                         {user.name}{" "}
-                        <span className="font-medium text-muted-foreground">
-                            ({user.designation})
-                        </span>
+                        
                     </p>
                 </div>
             </div>

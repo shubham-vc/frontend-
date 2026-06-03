@@ -13,6 +13,9 @@ import {
     Download,
     CircleAlert,
     ClipboardList,
+    UserRound,
+    ShieldCheck,
+    Signature,
 } from "lucide-react";
 
 import { getCurrentUserId } from "../../../../../../utils/UserUtils";
@@ -23,6 +26,8 @@ import SafetyChecklistHistoryModal from "../../SafetyChecklistHistoryModal";
 import { autoResizeTextarea } from "./Makerdashboard";
 
 import SafetyChecklistReadonlyModal from "../../SafetyChecklistReadonlyModal";
+
+import SafetyChecklistSignOffSection from "../../SafetyChecklistSignOffSection";
 
 
 // ─── Shared inline UI helpers ────────────────────────────────
@@ -550,6 +555,9 @@ const ReportHeaderInfoCard = ({ detail }) => {
         </div>
     );
 };
+
+
+
 
 
 // ─────────────────────────────────────────────
@@ -1164,6 +1172,12 @@ export default function CheckerDashboard() {
                                     })}
                                 </div>
 
+                                <SafetyChecklistSignOffSection
+                                    detail={detail}
+                                    className="mt-6"
+                                />
+
+
                                 <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
                                     <button
                                         type="button"
@@ -1256,6 +1270,13 @@ export default function CheckerDashboard() {
                                                             />
                                                         </div>
 
+                                                        {sub.latest_checker_reject_remarks && (
+                                                            <RemarksBubble
+                                                                label="Previous Checker Objection"
+                                                                text={sub.latest_checker_reject_remarks}
+                                                            />
+                                                        )}
+
                                                         {makerComment && (
                                                             <RemarksBubble
                                                                 label="Maker Comment"
@@ -1270,10 +1291,10 @@ export default function CheckerDashboard() {
                                                             />
                                                         )}
 
-                                                        {sub.latest_checker_reject_remarks && (
-                                                            <RemarksBubble
-                                                                label="Previous Checker Objection"
-                                                                text={sub.latest_checker_reject_remarks}
+                                                        {sub.latest_checker_reject_photo_url && (
+                                                            <PhotoViewButton
+                                                                url={sub.latest_checker_reject_photo_url}
+                                                                label="View Previous Checker Photo"
                                                             />
                                                         )}
 
@@ -1287,13 +1308,6 @@ export default function CheckerDashboard() {
                                                                 <NoPhotoLabel />
                                                             )}
                                                         </div>
-
-                                                        {sub.latest_checker_reject_photo_url && (
-                                                            <PhotoViewButton
-                                                                url={sub.latest_checker_reject_photo_url}
-                                                                label="View Previous Checker Photo"
-                                                            />
-                                                        )}
 
                                                         <div>
                                                             <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
@@ -1343,6 +1357,11 @@ export default function CheckerDashboard() {
                                         })
                                     )}
                                 </div>
+
+                                <SafetyChecklistSignOffSection
+                                    detail={detail}
+                                    className="mt-6"
+                                />
 
                                 {pendingCheckerItems.length > 0 && (
                                     <div className="mt-6">

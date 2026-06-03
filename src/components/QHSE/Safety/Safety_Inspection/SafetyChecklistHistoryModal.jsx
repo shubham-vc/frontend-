@@ -688,9 +688,7 @@ const HistorySignOffRow = ({ user, onView }) => {
 
                     <p className="text-sm font-bold text-gray-900">
                         {user.name}{" "}
-                        <span className="font-medium text-gray-500">
-                            ({user.designation})
-                        </span>
+                        
                     </p>
                 </div>
             </div>
