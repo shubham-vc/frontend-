@@ -36,6 +36,8 @@ import SafetyChecklistReadonlyModal from "../../SafetyChecklistReadonlyModal";
 
 import SafetyChecklistSignOffSection from "../../SafetyChecklistSignOffSection";
 
+import SafetyImageAnnotationModal from "../../SafetyImageAnnotationModal";
+
 const MAKER_QUEUE_STATUSES = [
     "Pending for Maker",
     "rejected_by_checker",
@@ -266,6 +268,71 @@ const PhotoViewButton = ({ url, label = "View Photo" }) => {
 
 
 
+// const PhotoUploadArea = ({
+//     id,
+//     previewBase64,
+//     onFileChange,
+//     onRemove,
+//     label = "Attach photo",
+// }) => {
+//     const inputRef = useRef(null);
+//     const previewUrl = previewBase64
+//         ? typeof previewBase64 === "string"
+//             ? resolveMediaUrl(previewBase64)
+//             : URL.createObjectURL(previewBase64)
+//         : null;
+
+//     const handleRemove = () => {
+//         if (inputRef.current) {
+//             inputRef.current.value = "";
+//         }
+//         onRemove?.();
+//     };
+
+//     return (
+//         <div className="mt-3">
+//             <p className="mb-1.5 text-xs font-medium text-muted-foreground">{label}</p>
+
+//             {previewUrl ? (
+//                 <div className="relative inline-block">
+//                     <img
+//                         src={previewUrl}
+//                         alt="Preview"
+//                         className="h-20 w-20 rounded-lg border border-border object-cover shadow-sm"
+//                     />
+//                     <button
+//                         type="button"
+//                         onClick={handleRemove}
+//                         className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-white shadow transition-colors hover:bg-red-600"
+//                         aria-label="Remove uploaded photo"
+//                     >
+//                         <XIcon className="h-3 w-3" />
+//                     </button>
+//                 </div>
+//             ) : (
+//                 <label
+//                     htmlFor={`photo-upload-${id}`}
+//                     className="flex cursor-pointer items-center gap-2 rounded-lg border-2 border-dashed border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:bg-muted/60"
+//                 >
+//                     <Upload className="h-4 w-4" />
+//                     <span>Click to upload or take a photo</span>
+//                 </label>
+//             )}
+
+//             <input
+//                 ref={inputRef}
+//                 id={`photo-upload-${id}`}
+//                 type="file"
+//                 accept="image/*"
+//                 onChange={onFileChange}
+//                 className="hidden"
+//             />
+//         </div>
+//     );
+// };
+
+
+
 const PhotoUploadArea = ({
     id,
     previewBase64,
@@ -274,22 +341,78 @@ const PhotoUploadArea = ({
     label = "Attach photo",
 }) => {
     const inputRef = useRef(null);
+    const [annotationFile, setAnnotationFile] = useState(null);
+    const [annotationOpen, setAnnotationOpen] = useState(false);
+
     const previewUrl = previewBase64
         ? typeof previewBase64 === "string"
             ? resolveMediaUrl(previewBase64)
             : URL.createObjectURL(previewBase64)
         : null;
 
+    const handleInputChange = (event) => {
+        const file = event.target.files?.[0];
+
+        if (!file) return;
+
+        if (!String(file.type || "").startsWith("image/")) {
+            showToast("Please upload a valid image file.", "error");
+
+            if (inputRef.current) {
+                inputRef.current.value = "";
+            }
+
+            return;
+        }
+
+        setAnnotationFile(file);
+        setAnnotationOpen(true);
+    };
+
+    const handleAnnotatedSave = (annotatedFile) => {
+        setAnnotationOpen(false);
+        setAnnotationFile(null);
+
+        /*
+            Keep existing parent usage working.
+            Parent code already expects e.target.files[0].
+        */
+        onFileChange?.({
+            target: {
+                files: [annotatedFile],
+            },
+        });
+
+        if (inputRef.current) {
+            inputRef.current.value = "";
+        }
+    };
+
+    const handleAnnotationClose = () => {
+        setAnnotationOpen(false);
+        setAnnotationFile(null);
+
+        if (inputRef.current) {
+            inputRef.current.value = "";
+        }
+    };
+
     const handleRemove = () => {
         if (inputRef.current) {
             inputRef.current.value = "";
         }
+
+        setAnnotationOpen(false);
+        setAnnotationFile(null);
+
         onRemove?.();
     };
 
     return (
         <div className="mt-3">
-            <p className="mb-1.5 text-xs font-medium text-muted-foreground">{label}</p>
+            <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+                {label}
+            </p>
 
             {previewUrl ? (
                 <div className="relative inline-block">
@@ -298,6 +421,7 @@ const PhotoUploadArea = ({
                         alt="Preview"
                         className="h-20 w-20 rounded-lg border border-border object-cover shadow-sm"
                     />
+
                     <button
                         type="button"
                         onClick={handleRemove}
@@ -313,7 +437,7 @@ const PhotoUploadArea = ({
                     className="flex cursor-pointer items-center gap-2 rounded-lg border-2 border-dashed border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:bg-muted/60"
                 >
                     <Upload className="h-4 w-4" />
-                    <span>Click to upload or take a photo</span>
+                    <span>Click to upload, mark and attach photo</span>
                 </label>
             )}
 
@@ -322,8 +446,15 @@ const PhotoUploadArea = ({
                 id={`photo-upload-${id}`}
                 type="file"
                 accept="image/*"
-                onChange={onFileChange}
+                onChange={handleInputChange}
                 className="hidden"
+            />
+
+            <SafetyImageAnnotationModal
+                open={annotationOpen}
+                file={annotationFile}
+                onClose={handleAnnotationClose}
+                onSave={handleAnnotatedSave}
             />
         </div>
     );
