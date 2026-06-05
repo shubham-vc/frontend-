@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { FileText, ChevronLeft, ChevronRight, Check } from "lucide-react";
+import { FileText, ChevronLeft, ChevronRight, Check, ClipboardList } from "lucide-react";
 import TransmittalHeader from "./TransmittalHeader";
 import DocTypeSelector from "./DocTypeSelector";
 import MaterialTypeSelector from "./DocTypes/MaterialSubmission/MaterialTypeSelector";
@@ -49,6 +49,8 @@ import ThirdPartyReport from "./DocTypes/TestReports/ThirdPartyReport/ThirdParty
 import { createDefaultDmpChecklistRows } from "./dmpChecklists";
 import { getDraft, addDraft, removeDraft, hasFormContent, setPendingAdd } from "./transmittalStorage";
 import { capitalCase } from "./stringCase";
+import DocumentTrackerSelectModal from "./DocumentTrackerSelectModal";
+import { getTrackerDescription } from "./trackerDocumentData";
 
 const section = {
   initial: { opacity: 0, height: 0 },
@@ -78,6 +80,129 @@ export default function CreateDocument() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isMobile = useIsMobile();
+
+  const [documentTrackerModalOpen, setDocumentTrackerModalOpen] = useState(false);
+  const [selectedTrackerDocument, setSelectedTrackerDocument] = useState(null);
+
+
+  // const getCurrentDocumentType = () => {
+  //   return (
+  //     formData?.typeOfDocument ||
+  //     formData?.document_type ||
+  //     formData?.docType ||
+  //     selectedDocumentType ||
+  //     selectedDocType ||
+  //     documentType ||
+  //     ""
+  //   );
+  // };
+
+
+  const getCurrentDocumentType = useCallback(() => {
+    return formData?.documentType || preferredDocType || "";
+  }, [formData?.documentType, preferredDocType]);
+
+  // const handleSelectTrackerDocument = (trackerRow) => {
+  //   const description = getTrackerDescription(trackerRow);
+
+  //   setSelectedTrackerDocument(trackerRow);
+
+  //   setFormData((prev) => ({
+  //     ...prev,
+
+  //     // Keep document type unchanged, because it is already selected from folder/dropdown.
+  //     typeOfDocument: prev.typeOfDocument || getCurrentDocumentType(),
+
+  //     // Use whichever field your CreateDocument currently renders.
+  //     description,
+  //     descriptionOfSubmission: description,
+  //     materialDescription: description,
+  //     documentDescription: description,
+  //     submissionDescription: description,
+
+  //     // Optional metadata for future backend usage.
+  //     trackerDocumentId: trackerRow.id || "",
+  //     trackerSrNo: trackerRow.sr_no || trackerRow.srNo || "",
+  //   }));
+
+  //   setDocumentTrackerModalOpen(false);
+  // };
+
+
+
+  const handleSelectTrackerDocument = useCallback(
+    (trackerRow) => {
+      const description = getTrackerDescription(trackerRow);
+
+      setSelectedTrackerDocument(trackerRow);
+
+      setFormData((prev) => ({
+        ...prev,
+
+        // This is the field your existing textareas are using.
+        materialDescription: description,
+
+        // Keep these for future backend/API mapping.
+        trackerDocumentId: trackerRow.id || "",
+        trackerSrNo: trackerRow.sr_no || trackerRow.srNo || "",
+        trackerDocumentType:
+          trackerRow.document_type ||
+          trackerRow.documentType ||
+          getCurrentDocumentType(),
+      }));
+
+      setDocumentTrackerModalOpen(false);
+    },
+    [getCurrentDocumentType]
+  );
+
+
+  const renderDocTypeSelectorWithTracker = (
+    className = "min-w-0 flex-1 max-w-[520px]"
+  ) => {
+    const currentDocumentType = getCurrentDocumentType();
+
+    return (
+      <div className={className}>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
+          <div className="shrink-0">
+            <label className="block text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1.5">
+              {capitalCase("select document")}
+            </label>
+
+            <button
+              type="button"
+              onClick={() => setDocumentTrackerModalOpen(true)}
+              disabled={!currentDocumentType}
+              className="inline-flex h-9 items-center gap-2 rounded-sm border border-orange-200 bg-orange-50 px-3 text-xs font-semibold text-primary hover:bg-orange-100 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <ClipboardList className="h-3.5 w-3.5" />
+              {capitalCase("select document")}
+            </button>
+          </div>
+
+          <div className="min-w-0">
+            <DocTypeSelector
+              selected={formData.documentType}
+              onSelect={handleDocTypeSelect}
+              showTitle={false}
+            />
+          </div>
+        </div>
+
+        {selectedTrackerDocument && (
+          <div className="mt-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-700">
+            {capitalCase("selected from tracker")}:{" "}
+            <span className="font-semibold">
+              {getTrackerDescription(selectedTrackerDocument)}
+            </span>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+
 
   useEffect(() => {
     if ("geolocation" in navigator) {
@@ -263,6 +388,8 @@ export default function CreateDocument() {
       "Material Submittal",
       "Pre-Qualification",
       "Design Mix",
+      "Method Statement",
+      "Test Reports",
     ]);
     if (!allowedDocTypes.has(preferredDocType)) return;
     if (formData.documentType === preferredDocType) return;
@@ -473,9 +600,7 @@ export default function CreateDocument() {
         {formData.documentType === "Project Plans" ? (
           <div className="space-y-4">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-              <div className="min-w-0 flex-1 max-w-xs">
-                <DocTypeSelector selected={formData.documentType} onSelect={handleDocTypeSelect} showTitle={false} />
-              </div>
+              {renderDocTypeSelectorWithTracker("min-w-0 flex-1 max-w-[520px]")}
               <div className="shrink-0 sm:text-right">
                 <div className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
                   {capitalCase("document")} / PQP No.
@@ -515,9 +640,7 @@ export default function CreateDocument() {
             {formData.documentType === "Pre-Qualification" ? (
               <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between xl:gap-6">
                 <div className="flex flex-col md:flex-row md:items-end gap-4 min-w-0 flex-1">
-                  <div className="min-w-0 flex-1 w-full md:max-w-[260px]">
-                    <DocTypeSelector selected={formData.documentType} onSelect={handleDocTypeSelect} showTitle={false} />
-                  </div>
+                  {renderDocTypeSelectorWithTracker("min-w-0 flex-1 w-full md:max-w-[520px]")}
                   <div className="min-w-0 flex-1 w-full md:max-w-[300px]">
                     <label className="block text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1.5">
                       {capitalCase("pre qualification checklist")}
@@ -553,9 +676,7 @@ export default function CreateDocument() {
               </div>
             ) : formData.documentType === "Design Mix" ? (
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0 flex-1 max-w-xs">
-                  <DocTypeSelector selected={formData.documentType} onSelect={handleDocTypeSelect} showTitle={false} />
-                </div>
+                {renderDocTypeSelectorWithTracker("min-w-0 flex-1 max-w-[520px]")}
                 <div className="shrink-0 sm:text-right">
                   <div className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
                     {capitalCase("document")} / DMP No.
@@ -567,9 +688,7 @@ export default function CreateDocument() {
               </div>
             ) : formData.documentType === "Method Statement" ? (
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0 flex-1 max-w-xs">
-                  <DocTypeSelector selected={formData.documentType} onSelect={handleDocTypeSelect} showTitle={false} />
-                </div>
+                {renderDocTypeSelectorWithTracker("min-w-0 flex-1 max-w-[520px]")}
                 <div className="shrink-0 sm:text-right">
                   <div className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
                     {capitalCase("document")} / WMS No.
@@ -582,13 +701,7 @@ export default function CreateDocument() {
             ) : formData.documentType === "Test Reports" ? (
               <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between xl:gap-6">
                 <div className="flex flex-col md:flex-row md:items-end gap-4 min-w-0 flex-1">
-                  <div className="min-w-0 flex-1 w-full md:max-w-[260px]">
-                    <DocTypeSelector
-                      selected={formData.documentType}
-                      onSelect={handleDocTypeSelect}
-                      showTitle={false}
-                    />
-                  </div>
+                  {renderDocTypeSelectorWithTracker("min-w-0 flex-1 w-full md:max-w-[520px]")}
 
                   <div className="min-w-0 flex-1 w-full md:max-w-[260px]">
                     <label className="block text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1.5">
@@ -644,7 +757,7 @@ export default function CreateDocument() {
                 </div>
               </div>
             ) : (
-              <DocTypeSelector selected={formData.documentType} onSelect={handleDocTypeSelect} showTitle={false} />
+              <div> {renderDocTypeSelectorWithTracker("w-full max-w-[520px]")} </div>
             )}
             <AnimatePresence mode="wait">
               {formData.documentType === "Material Submittal" && (
@@ -1136,6 +1249,14 @@ export default function CreateDocument() {
           </>
         )}
       </div>
+
+      <DocumentTrackerSelectModal
+        open={documentTrackerModalOpen}
+        documentType={getCurrentDocumentType()}
+        onClose={() => setDocumentTrackerModalOpen(false)}
+        onSelect={handleSelectTrackerDocument}
+      />
+
     </div>
   );
 }

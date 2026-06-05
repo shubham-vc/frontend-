@@ -49,7 +49,7 @@ import InternalNCR from "../NCR/InternalNCR";
 import ExternalNCRRegister from "../NCR/ExternalNCR/ExternalNCRRegister";
 import ExternalSORRegister from "../SOR/ExternalSORRegister";
 import DRR from "../RejectionRegisterAndRepairCost/DRR";
-import PQPRegister from "./DocTypes/ProjectPlan/PQPRegister";
+// import PQPRegister from "./DocTypes/ProjectPlan/PQPRegister";
 import MASRegister from "./DocTypes/MaterialSubmission/MASRegister";
 import WMSRegister from "./DocTypes/MethodStatement/WMSRegister";
 import PQDRegister from "./DocTypes/PrequalificationSubmission/PQDRegister";
@@ -388,6 +388,20 @@ function includesAnyFolderName(value, candidates) {
   const normalized = normalizeDmsFolderTitle(value);
   return candidates.some((candidate) => normalized === normalizeDmsFolderTitle(candidate));
 }
+
+
+function isProjectPlanFolderNode(folder) {
+  if (!folder) return false;
+
+  return includesAnyFolderName(folder.name, [
+    "Project Plans",
+    "Project Plan",
+    "Project Quality Plan",
+    "Project Quality Plan (PQP)",
+    "PQP",
+  ]);
+}
+
 
 /**
  * Registers & Box Files: `folder_kind === box_file_register`, or name match ("Registers Box Files",
@@ -998,8 +1012,34 @@ function DocumentManager() {
     }
   };
 
-  const openFolder = (id) => {
-    setSearchParams({ folder: String(id) });
+
+  const createDocumentPath = (draftId, targetFolderId, docType) => {
+    const base = "/documents/create";
+    const params = new URLSearchParams();
+    if (targetFolderId) params.set("folder", targetFolderId);
+    if (draftId) params.set("id", draftId);
+    if (docType) params.set("docType", docType);
+    return params.toString() ? `${base}?${params}` : base;
+  };
+
+
+  const openFolder = (folderOrId) => {
+    const folder =
+      typeof folderOrId === "object" && folderOrId !== null
+        ? folderOrId
+        : folderMap[String(folderOrId)];
+
+    const targetId = folder?.id ?? folderOrId;
+
+    if (!targetId) return;
+
+    // Directly open Project Plan/PQP transmittal form instead of register
+    if (isProjectPlanFolderNode(folder)) {
+      navigate(createDocumentPath(null, targetId, "Project Plans"));
+      return;
+    }
+
+    setSearchParams({ folder: String(targetId) });
   };
 
   const goRoot = () => {
@@ -1277,8 +1317,7 @@ function DocumentManager() {
   }, [currentFolder]);
 
   const isProjectPlanRegisterFolder = useMemo(() => {
-    if (!currentFolder) return false;
-    return includesAnyFolderName(currentFolder.name, ["Project Plans", "Project Plan"]);
+    return isProjectPlanFolderNode(currentFolder);
   }, [currentFolder]);
 
   const isMaterialSubmissionRegisterFolder = useMemo(() => {
@@ -2068,14 +2107,7 @@ function DocumentManager() {
     isDmpRegisterFolder,
   ]);
 
-  const createDocumentPath = (draftId, targetFolderId, docType) => {
-    const base = "/documents/create";
-    const params = new URLSearchParams();
-    if (targetFolderId) params.set("folder", targetFolderId);
-    if (draftId) params.set("id", draftId);
-    if (docType) params.set("docType", docType);
-    return params.toString() ? `${base}?${params}` : base;
-  };
+
 
   const handleCreateDocument = () => {
     navigate(
@@ -2279,7 +2311,7 @@ function DocumentManager() {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => openFolder(folder.id)}
+                      onClick={() => openFolder(folder)}
                       className="hover:text-primary"
                     >
                       {displayFolderName(folder.name)}
@@ -2591,6 +2623,7 @@ function DocumentManager() {
 
               {isEquipmentInspectionReportFolder && <EquipmentInspectionReport />}
 
+
               {/* {isWirWorkInspectionRequestFolder && <WorkInspectionRequest />} */}
 
               {isWirWorkInspectionRequestFolder && (
@@ -2603,12 +2636,12 @@ function DocumentManager() {
 
               {isPeriodicVendorEvaluationFolder && <PVE />}
 
-              {isProjectPlanRegisterFolder && (
+              {/* {isProjectPlanRegisterFolder && (
                 <PQPRegister
                   folderName={currentFolder.name}
                   documents={currentFolder.documents || []}
                 />
-              )}
+              )} */}
 
               {isMaterialSubmissionRegisterFolder && (
                 <MASRegister
@@ -2958,7 +2991,7 @@ function DocumentManager() {
                       <tr
                         key={`folder-${folder.id}`}
                         className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors odd:bg-white even:bg-slate-50"
-                        onClick={() => openFolder(folder.id)}
+                        onClick={() => openFolder(folder)}
                       >
                         <td className="pl-4 pr-2 py-3 text-gray-500">{folder.effectiveSequenceNo ?? folder.sequenceNo ?? index + 1}</td>
                         <td className="pl-2 pr-4 py-3">
@@ -3185,7 +3218,7 @@ function DocumentManager() {
                     <tr
                       key={folder.id}
                       className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors odd:bg-white even:bg-slate-50"
-                      onClick={() => openFolder(folder.id)}
+                      onClick={() => openFolder(folder)}
                     >
                       <td className="pl-4 pr-2 py-3 text-gray-500 text-center">
                         {folder.effectiveSequenceNo ?? folder.sequenceNo ?? index + 1}

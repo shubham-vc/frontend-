@@ -16,7 +16,7 @@ export default function PQP({ pqpAnnexRows = [], onRowsChange }) {
     onRowsChange?.(typeof next === "function" ? next(rows) : next);
   };
 
-  const handleFiles = (rowId, picked) => {
+  const handleFiles = (rowId, picked)   => {
     const list = Array.from(picked || []).filter((f) => f instanceof File);
     setRows((prev) =>
       prev.map((r) => (r.id === rowId ? { ...r, files: list.length ? list : [] } : r))
