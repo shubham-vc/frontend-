@@ -945,6 +945,11 @@ export const getPermit = (id) =>
     headers: { "Content-Type": "application/json" },
   });
 
+export const downloadPermitPdf = (id) =>
+  NEWchecklistInstance.get(`/permits/${id}/download-pdf/`, {
+    responseType: "blob",
+  });
+
 export const createPermit = (payload) =>
   NEWchecklistInstance.post("/permits/", payload, {
     headers: { "Content-Type": "application/json" },
@@ -952,6 +957,11 @@ export const createPermit = (payload) =>
 
 export const updatePermit = (id, payload) =>
   NEWchecklistInstance.patch(`/permits/${id}/`, payload, {
+    headers: { "Content-Type": "application/json" },
+  });
+
+export const deletePermit = (id) =>
+  NEWchecklistInstance.delete(`/permits/${id}/`, {
     headers: { "Content-Type": "application/json" },
   });
 
@@ -3500,3 +3510,4 @@ export const startFormFromBasket = (basketId, payload) =>
     urlList: __formsUrlCandidates(`/baskets/${basketId}/start-form/`),
     data: payload,
   });
+

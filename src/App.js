@@ -200,8 +200,9 @@ import ProjectFormsManagerSetupPage from "./components/ProjectFormsManagerSetupP
 // import SafetyObservationList from "./components/Safety/Safety_Observation/SafetyObservationList"
 // import CreateSafetyObservation from "./components/Safety/Safety_Observation/CreateSafetyObservation"
 import Safety from "./components/QHSE/Safety/Safety";
-import PermitToWork from "./components/QHSE/Safety/Permit_to_work/PermitToWork";
-import PermitToWorkDashboard from "./components/QHSE/Safety/Permit_to_work/PermitToWorkDashboard";
+import PermitToWork from "./components/QHSE/Safety/Work_Permit/PermitToWork";
+import PermitToWorkDashboard from "./components/QHSE/Safety/Work_Permit/PermitToWorkDashboard";
+import PermitToWorkView from "./components/QHSE/Safety/Work_Permit/PermitToWorkView";
 // import SafetySetup from "./containers/setup/Safety_setup/SafetySetup";
 import SafetyWizard from "./containers/setup/Safety_setup/SafetyWizard";
 // import SafetyInspectionList from "./components/Safety/Safety_Observation/SafetyObservationList";
@@ -341,6 +342,8 @@ function AppRoutes() {
 
         <Route path="/safety/permit-to-work" element={<PermitToWorkDashboard />} />
         <Route path="/safety/permit-to-work/create" element={<PermitToWork />} />
+        <Route path="/safety/permit-to-work/view/:id" element={<PermitToWorkView />} />
+        <Route path="/safety/permit-to-work/create-template" element={<SafetyWizard />} />
 
 
         <Route path="/safetyInspections" element={<SafetyInspectionList />} />
@@ -359,8 +362,8 @@ function AppRoutes() {
         <Route path="/safety/document-pro" element={<DocumentPro />} />
 
 
-                                  {/*  TRANSMITAL FORMS */}
-        
+        {/*  TRANSMITAL FORMS */}
+
         <Route path="/documents/*" element={<Documents />} />
 
 

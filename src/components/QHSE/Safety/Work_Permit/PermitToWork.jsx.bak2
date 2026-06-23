@@ -1,0 +1,682 @@
+import React, { useState, useEffect, useRef } from "react";
+import { useNavigate } from "react-router-dom";
+import { 
+  ArrowLeft, 
+  Save, 
+  CheckCircle2, 
+  Image as ImageIcon,
+  FileText,
+  Layers,
+  ClipboardCheck,
+  ChevronDown,
+  Upload,
+  Plus,
+  X,
+  PenTool,
+  Eraser
+} from "lucide-react";
+import { permitsData } from "./permitData";
+
+export default function PermitToWork() {
+  const navigate = useNavigate();
+
+  const [activeSection, setActiveSection] = useState("configuration");
+
+  // Manual fields
+  const [manualFields, setManualFields] = useState({
+    workLocation: "",
+    typeAndScopeOfWork: "",
+    numberOfWorkmen: "",
+  });
+
+  // PPE options from Excel
+  const [providedPPEs, setProvidedPPEs] = useState({
+    safetyHelmet: false,
+    safetyGoggles: false,
+    earPlug: false,
+    dustMask: false,
+    shoulderPad: false,
+    handGloves: false,
+    highVisJacket: false,
+    apron: false,
+    safetyShoes: false,
+    fullBodyHarness: false,
+    fallArrestor: false,
+  });
+
+  // Performance of Work
+  const [performanceOfWork, setPerformanceOfWork] = useState({
+    name: "AGadmin", // Auto fetched name
+    dateTime: new Date().toLocaleString(), // Auto fetched date time
+    mobileNumber: "", // Manual
+    digitalSignature: "", // Manual
+  });
+
+  // Permit Template selection
+  const [selectedPermit, setSelectedPermit] = useState("General Work Permit (v1)");
+  const permitData = permitsData[selectedPermit] || { questions: [] };
+  const questions = permitData.questions;
+  const testRequired = permitData.testRequired || null;
+
+  // Test Required inputs state
+  const [testRequiredState, setTestRequiredState] = useState({});
+
+  const [checklist, setChecklist] = useState({});
+  const [uploadedImages, setUploadedImages] = useState({});
+
+  // TBT Modal state
+  const [isTbtModalOpen, setIsTbtModalOpen] = useState(false);
+  const [tbtTopic, setTbtTopic] = useState("");
+  const [attendees, setAttendees] = useState([
+    { id: 1, name: "", designation: "" }
+  ]);
+
+  // Signature Canvas state
+  const canvasRef = useRef(null);
+  const [isDrawing, setIsDrawing] = useState(false);
+
+  useEffect(() => {
+    setChecklist(questions.reduce((acc, q, idx) => ({ ...acc, [idx]: "NA" }), {}));
+    if (testRequired) {
+      setTestRequiredState(testRequired.reduce((acc, test) => ({ ...acc, [test.id]: { reading: "", remark: "" } }), {}));
+    }
+    setTbtTopic(selectedPermit); // Default topic to permit name
+  }, [selectedPermit]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setPerformanceOfWork((prev) => ({
+        ...prev,
+        dateTime: new Date().toLocaleString(),
+      }));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const handlePPEChange = (e) => {
+    setProvidedPPEs({
+      ...providedPPEs,
+      [e.target.name]: e.target.checked,
+    });
+  };
+
+  const handleManualFieldChange = (e) => {
+    let value = e.target.value;
+    if (e.target.name === "numberOfWorkmen" && value !== "") {
+      const num = parseInt(value, 10);
+      if (num < 0) value = "0"; // Prevent negative numbers
+    }
+    setManualFields({
+      ...manualFields,
+      [e.target.name]: value,
+    });
+  };
+
+  const handlePerformanceChange = (e) => {
+    setPerformanceOfWork({
+      ...performanceOfWork,
+      [e.target.name]: e.target.value,
+    });
+  };
+
+  const handleChecklistChange = (idx, value) => {
+    setChecklist({
+      ...checklist,
+      [idx]: value,
+    });
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    alert("Permit to Work saved successfully!");
+    navigate("/safety/permit-to-work");
+  };
+
+  const handleTestChange = (id, field, value) => {
+    setTestRequiredState(prev => ({
+      ...prev,
+      [id]: { ...prev[id], [field]: value }
+    }));
+  };
+
+  const handleImageUpload = (idx, e) => {
+    const file = e.target.files[0];
+    if (file) {
+      setUploadedImages(prev => ({ ...prev, [idx]: file.name }));
+    }
+  };
+
+  const handleAddAttendee = () => {
+    setAttendees(prev => [
+      ...prev, 
+      { id: prev.length + 1, name: "", designation: "" }
+    ]);
+  };
+
+  const handleAttendeeChange = (id, field, value) => {
+    setAttendees(prev => prev.map(a => a.id === id ? { ...a, [field]: value } : a));
+  };
+
+  // Signature Canvas Handlers
+  const startDrawing = (e) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const ctx = canvas.getContext("2d");
+    ctx.beginPath();
+    // Support both mouse and touch
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    ctx.moveTo(clientX - rect.left, clientY - rect.top);
+    setIsDrawing(true);
+  };
+
+  const draw = (e) => {
+    if (!isDrawing) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const ctx = canvas.getContext("2d");
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    ctx.lineTo(clientX - rect.left, clientY - rect.top);
+    ctx.stroke();
+  };
+
+  const stopDrawing = () => {
+    setIsDrawing(false);
+  };
+
+  const clearSignature = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  };
+
+  const scrollToSection = (id) => {
+    setActiveSection(id);
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-50 flex font-sans">
+      
+      {/* Left Sidebar - Document Outline */}
+      <div className="w-64 flex-shrink-0 border-r border-gray-200 bg-white/50 hidden lg:block sticky top-0 h-screen overflow-y-auto">
+        <div className="p-6">
+          <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-6">Document Outline</h3>
+          <nav className="space-y-1">
+            <button 
+              onClick={() => scrollToSection("configuration")}
+              className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors ${activeSection === "configuration" ? "bg-gray-100 text-gray-900 font-semibold" : "text-gray-600 hover:bg-gray-50 font-medium"}`}
+            >
+              <Layers className="h-4 w-4" />
+              1. Configuration
+            </button>
+            <button 
+              onClick={() => scrollToSection("details")}
+              className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors ${activeSection === "details" ? "bg-gray-100 text-gray-900 font-semibold" : "text-gray-600 hover:bg-gray-50 font-medium"}`}
+            >
+              <FileText className="h-4 w-4" />
+              2. Details & Info
+            </button>
+            <button 
+              onClick={() => scrollToSection("checkpoint")}
+              className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors ${activeSection === "checkpoint" ? "bg-gray-100 text-gray-900 font-semibold" : "text-gray-600 hover:bg-gray-50 font-medium"}`}
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              3. check point
+            </button>
+            <button 
+              onClick={() => scrollToSection("performance")}
+              className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors ${activeSection === "performance" ? "bg-gray-100 text-gray-900 font-semibold" : "text-gray-600 hover:bg-gray-50 font-medium"}`}
+            >
+              <PenTool className="h-4 w-4" />
+              4. Performance of Work
+            </button>
+          </nav>
+        </div>
+      </div>
+
+      {/* Main Content Area */}
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8">
+        <div className="max-w-4xl mx-auto space-y-8">
+          
+          <div className="flex items-center justify-between mb-2">
+            <button onClick={() => navigate("/safety/permit-to-work")} className="text-gray-500 hover:text-gray-900 transition-colors">
+              <ArrowLeft className="h-6 w-6" />
+            </button>
+            <button onClick={handleSubmit} className="flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-orange-700 transition-all">
+              <Save className="h-4 w-4" />
+              Save Permit
+            </button>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-8">
+
+            {/* 1. Permit Configuration */}
+            <div id="configuration" className="rounded-2xl border border-gray-100 bg-white p-6 sm:p-8 shadow-sm">
+              <div className="flex items-center gap-3 mb-6">
+                <div className="w-1 h-6 bg-orange-500 rounded-full"></div>
+                <h2 className="text-xl font-bold text-gray-900">1. Permit Configuration</h2>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="flex flex-col gap-2">
+                  <label className="text-sm font-semibold text-gray-700">Permit Template</label>
+                  <div className="relative">
+                    <select 
+                      value={selectedPermit}
+                      onChange={(e) => setSelectedPermit(e.target.value)}
+                      className="w-full appearance-none rounded-xl border border-orange-500 bg-white p-3.5 pr-10 text-sm font-medium text-gray-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+                    >
+                      {Object.keys(permitsData).map(permitName => (
+                        <option key={permitName} value={permitName}>{permitName}</option>
+                      ))}
+                    </select>
+                    <ChevronDown className="absolute right-3 top-3.5 h-5 w-5 text-gray-500 pointer-events-none" />
+                  </div>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <label className="text-sm font-semibold text-gray-700">Approval Flow Routing</label>
+                  <div className="rounded-xl border border-gray-100 bg-gray-50 p-3.5 flex items-start gap-3">
+                    <CheckCircle2 className="h-5 w-5 text-gray-400 shrink-0" />
+                    <p className="text-sm text-gray-500">Approval flow configured automatically based on assignment role</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Details & Specifications */}
+            <div id="details" className="rounded-2xl border border-gray-100 bg-white p-6 sm:p-8 shadow-sm">
+              <div className="flex items-center gap-3 mb-6">
+                <div className="w-1 h-6 bg-orange-500 rounded-full"></div>
+                <h2 className="text-xl font-bold text-gray-900">2. Details & Specifications</h2>
+              </div>
+              
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+                <div className="flex flex-col gap-2">
+                  <label className="text-sm font-semibold text-gray-700 flex items-center gap-2">
+                    <span className="text-orange-500">👤</span> permit Applicant
+                  </label>
+                  <input type="text" readOnly value="AGadmin" className="w-full rounded-xl border border-gray-100 bg-gray-50 p-3.5 text-sm text-gray-500 cursor-not-allowed" />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <label className="text-sm font-semibold text-gray-700 flex items-center gap-2">
+                    <span className="text-orange-500">📍</span> Work Location
+                  </label>
+                  <input type="text" name="workLocation" placeholder="Enter work location..." value={manualFields.workLocation} onChange={handleManualFieldChange} className="w-full rounded-xl border border-gray-200 bg-white p-3.5 text-sm text-gray-900 focus:border-orange-500 focus:ring-1 focus:ring-orange-500 outline-none" />
+                </div>
+                <div className="flex flex-col gap-2 md:col-span-2">
+                  <label className="text-sm font-semibold text-gray-700 flex items-center gap-2">
+                    <span className="text-orange-500">📋</span> Type and Scope of work
+                  </label>
+                  <textarea name="typeAndScopeOfWork" placeholder="Enter type and scope of work..." rows={3} value={manualFields.typeAndScopeOfWork} onChange={handleManualFieldChange} className="w-full rounded-xl border border-gray-200 bg-white p-3.5 text-sm text-gray-900 focus:border-orange-500 focus:ring-1 focus:ring-orange-500 outline-none resize-none" />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <label className="text-sm font-semibold text-gray-700">Name of Contractor (Auto-fetched)</label>
+                  <input type="text" readOnly value="Default Contractor Ltd." className="w-full rounded-xl border border-gray-100 bg-gray-50 p-3.5 text-sm text-gray-500 cursor-not-allowed" />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <label className="text-sm font-semibold text-gray-700">Number of Workmen</label>
+                  <input type="number" name="numberOfWorkmen" placeholder="0" min="0" value={manualFields.numberOfWorkmen} onChange={handleManualFieldChange} className="w-full rounded-xl border border-gray-200 bg-white p-3.5 text-sm text-gray-900 focus:border-orange-500 focus:ring-1 focus:ring-orange-500 outline-none" />
+                </div>
+              </div>
+
+              {/* Provided PPEs */}
+              <div className="mt-8 border-t border-gray-100 pt-6">
+                <h3 className="text-base font-semibold text-gray-900 mb-4">Provided PPEs</h3>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {[
+                    { name: "safetyHelmet", label: "Safety Helmet" },
+                    { name: "safetyGoggles", label: "Safety Goggles / Face Shield" },
+                    { name: "earPlug", label: "Ear plug / Ear Muff" },
+                    { name: "dustMask", label: "Dust Mask / Canister Mask" },
+                    { name: "shoulderPad", label: "Shoulder Pad" },
+                    { name: "handGloves", label: "Hand Gloves" },
+                    { name: "highVisJacket", label: "High Visibilty Reflective Jacket" },
+                    { name: "apron", label: "Apron / Boiler Suit" },
+                    { name: "safetyShoes", label: "Safety Shoes" },
+                    { name: "fullBodyHarness", label: "Full Body Harness" },
+                    { name: "fallArrestor", label: "Fall Arrestor" },
+                  ].map((ppe) => (
+                    <label key={ppe.name} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 transition-all ${providedPPEs[ppe.name] ? "border-orange-500 bg-orange-50/50" : "border-gray-200 bg-white hover:border-orange-200"}`}>
+                      <input type="checkbox" name={ppe.name} checked={providedPPEs[ppe.name]} onChange={handlePPEChange} className="h-4 w-4 cursor-pointer rounded border-gray-300 text-orange-600 focus:ring-orange-500" />
+                      <span className="text-xs font-medium text-gray-700">{ppe.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {/* Test Required Table (Only for Confined Space) */}
+              {testRequired && (
+                <div className="mt-8 border-t border-gray-100 pt-6">
+                  <h3 className="text-base font-semibold text-gray-900 mb-4">TEST REQUIRED</h3>
+                  <div className="overflow-x-auto rounded-xl border border-gray-200">
+                    <table className="w-full text-sm text-left">
+                      <thead className="bg-orange-50 text-orange-900 font-semibold border-b border-gray-200">
+                        <tr>
+                          <th className="px-4 py-3 border-r border-gray-200">S.No</th>
+                          <th className="px-4 py-3 border-r border-gray-200">Gas Test Result</th>
+                          <th className="px-4 py-3 border-r border-gray-200">Permissible Limit (Without BA)</th>
+                          <th className="px-4 py-3 border-r border-gray-200">Reading</th>
+                          <th className="px-4 py-3">Remark</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-200 bg-white text-gray-700">
+                        {testRequired.map((test) => (
+                          <tr key={test.id} className="hover:bg-gray-50">
+                            <td className="px-4 py-3 border-r border-gray-200 font-medium">{test.id}</td>
+                            <td className="px-4 py-3 border-r border-gray-200">{test.gas}</td>
+                            <td className="px-4 py-3 border-r border-gray-200 bg-gray-50/50">{test.limit}</td>
+                            <td className="px-4 py-3 border-r border-gray-200 p-0">
+                              <input 
+                                type="text" 
+                                value={testRequiredState[test.id]?.reading || ""} 
+                                onChange={(e) => handleTestChange(test.id, "reading", e.target.value)} 
+                                className="w-full h-full p-3 bg-transparent focus:outline-none focus:ring-1 focus:ring-orange-500" 
+                                placeholder="Enter reading" 
+                              />
+                            </td>
+                            <td className="px-4 py-3 p-0">
+                              <input 
+                                type="text" 
+                                value={testRequiredState[test.id]?.remark || ""} 
+                                onChange={(e) => handleTestChange(test.id, "remark", e.target.value)} 
+                                className="w-full h-full p-3 bg-transparent focus:outline-none focus:ring-1 focus:ring-orange-500" 
+                                placeholder="Enter remark" 
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 3. check point */}
+            <div id="checkpoint" className="rounded-2xl bg-white p-0 shadow-sm overflow-hidden">
+              <div className="p-6 sm:p-8 border-b border-gray-100">
+                <div className="flex items-center gap-3 mb-2">
+                  <div className="w-1 h-6 bg-orange-500 rounded-full"></div>
+                  <h2 className="text-xl font-bold text-gray-900">3. check point</h2>
+                </div>
+                <p className="text-sm text-gray-500">Check and verify each item before filling work permit.</p>
+              </div>
+
+              <div className="divide-y divide-gray-100">
+                {questions.map((q, idx) => (
+                  <div key={idx} className="p-6 sm:p-8 hover:bg-gray-50/50 transition-colors">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-6">
+                      
+                      <div className="flex items-start gap-4">
+                        <div className="flex-shrink-0 flex items-center justify-center w-8 h-8 rounded-full bg-orange-100 text-orange-600 font-bold text-sm">
+                          {idx + 1}
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold text-gray-900 mb-4">{q}</p>
+                          <div className="flex items-center gap-2">
+                            {['Yes', 'No', 'NA'].map((opt) => (
+                              <button
+                                key={opt}
+                                type="button"
+                                onClick={() => handleChecklistChange(idx, opt)}
+                                className={`px-5 py-1.5 rounded-full text-sm font-medium border transition-all ${
+                                  checklist[idx] === opt 
+                                    ? "bg-orange-500 border-orange-500 text-white shadow-sm" 
+                                    : "bg-white border-gray-200 text-gray-600 hover:border-gray-300"
+                                }`}
+                              >
+                                {opt}
+                              </button>
+                            ))}
+                          </div>
+                          
+                          {/* TBT Attendance Box for Q1 */}
+                          {idx === 0 && (
+                            <div 
+                              onClick={() => setIsTbtModalOpen(true)}
+                              className="mt-4 inline-flex items-center gap-2 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 cursor-pointer hover:bg-orange-100 transition-colors"
+                            >
+                              <ClipboardCheck className="h-4 w-4 text-orange-600" />
+                              <span className="text-sm font-semibold text-orange-700">Fill Digital TBT Attendance Sheet (TBT TRAINING.xlsx Template)</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="sm:ml-auto relative">
+                        <label className={`flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-medium transition-colors cursor-pointer ${uploadedImages[idx] ? "border-green-500 text-green-600 bg-green-50" : (idx === 0 ? "border-red-200 text-red-600 hover:bg-red-50" : "border-gray-200 text-gray-600 hover:bg-gray-50")}`}>
+                          <ImageIcon className="h-4 w-4" />
+                          {uploadedImages[idx] ? "Image Added" : `Add Image ${idx === 0 ? "*" : ""}`}
+                          <input 
+                            type="file" 
+                            className="hidden" 
+                            accept="image/*"
+                            onChange={(e) => handleImageUpload(idx, e)}
+                          />
+                        </label>
+                      </div>
+
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 4. Performance of Work */}
+            <div id="performance" className="rounded-2xl border border-gray-100 bg-white p-6 sm:p-8 shadow-sm">
+              <div className="flex items-center gap-3 mb-6">
+                <div className="w-1 h-6 bg-orange-500 rounded-full"></div>
+                <h2 className="text-xl font-bold text-gray-900">4. Performance of Work</h2>
+              </div>
+              
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                <div className="space-y-6">
+                  <div className="flex flex-col gap-2">
+                    <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Name</label>
+                    <input type="text" readOnly value={performanceOfWork.name} className="w-full rounded-xl border border-gray-100 bg-gray-50 p-3.5 text-sm text-gray-500" />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Date & Time</label>
+                    <input type="text" readOnly value={performanceOfWork.dateTime} className="w-full rounded-xl border border-gray-100 bg-gray-50 p-3.5 text-sm text-gray-500" />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <label className="text-sm font-semibold text-gray-700">Mobile Number <span className="text-red-500">*</span></label>
+                    <input type="tel" name="mobileNumber" value={performanceOfWork.mobileNumber} onChange={handlePerformanceChange} required className="w-full rounded-xl border border-gray-200 p-3.5 text-sm focus:border-orange-500 focus:ring-1 focus:ring-orange-500 outline-none" placeholder="+91 XXXXX XXXXX" />
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-center justify-between">
+                    <label className="text-sm font-semibold text-gray-700">Digital Signature</label>
+                    <button 
+                      type="button" 
+                      onClick={clearSignature}
+                      className="text-xs flex items-center gap-1 text-gray-500 hover:text-red-500 transition-colors"
+                    >
+                      <Eraser className="h-3 w-3" />
+                      Clear
+                    </button>
+                  </div>
+                  <div className="relative border-2 border-dashed border-gray-200 rounded-xl bg-gray-50 overflow-hidden group">
+                    <canvas 
+                      ref={canvasRef}
+                      width={400}
+                      height={200}
+                      className="w-full h-[200px] cursor-crosshair touch-none"
+                      onMouseDown={startDrawing}
+                      onMouseMove={draw}
+                      onMouseUp={stopDrawing}
+                      onMouseLeave={stopDrawing}
+                      onTouchStart={startDrawing}
+                      onTouchMove={draw}
+                      onTouchEnd={stopDrawing}
+                    />
+                    {!isDrawing && (
+                      <div className="absolute inset-0 pointer-events-none flex items-center justify-center opacity-30 group-hover:opacity-10 transition-opacity">
+                        <span className="text-2xl font-serif italic text-gray-400">Sign Here</span>
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-xs text-gray-400 text-center">Use your mouse or finger to draw your signature</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom Actions */}
+            <div className="flex justify-end gap-4 pb-12">
+              <button type="button" onClick={() => navigate("/safety/permit-to-work")} className="px-6 py-3 rounded-xl border border-gray-200 text-gray-700 font-semibold hover:bg-gray-50 transition-colors">
+                Cancel
+              </button>
+              <button type="submit" className="flex items-center gap-2 px-6 py-3 rounded-xl bg-orange-600 text-white font-semibold shadow-sm hover:bg-orange-700 transition-colors">
+                <Upload className="h-4 w-4" />
+                Submit Permit
+              </button>
+            </div>
+
+          </form>
+        </div>
+      </div>
+
+      {/* TBT Training Modal */}
+      {isTbtModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in duration-200">
+            
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-white">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-orange-100 rounded-lg text-orange-600">
+                  <ClipboardCheck className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-gray-900">TBT Training Attendance Sheet</h2>
+                  <p className="text-sm text-gray-500">Fill details and capture signatures.</p>
+                </div>
+              </div>
+              <button 
+                onClick={() => setIsTbtModalOpen(false)}
+                className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Modal Content */}
+            <div className="flex-1 overflow-y-auto p-6 bg-gray-50">
+              
+              {/* Header Info Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+                <div className="bg-white rounded-xl border border-orange-200 p-4 shadow-sm flex flex-col gap-1">
+                  <span className="text-xs font-semibold text-gray-500 uppercase">Format No.</span>
+                  <span className="text-sm font-medium text-gray-900">ADL-OH&S-F003</span>
+                </div>
+                <div className="bg-white rounded-xl border border-orange-200 p-4 shadow-sm flex flex-col gap-1">
+                  <span className="text-xs font-semibold text-gray-500 uppercase">Revision No.</span>
+                  <span className="text-sm font-medium text-gray-900">R0</span>
+                </div>
+                <div className="bg-white rounded-xl border border-orange-200 p-4 shadow-sm flex flex-col gap-1">
+                  <span className="text-xs font-semibold text-gray-500 uppercase">Issued Date</span>
+                  <span className="text-sm font-medium text-gray-900">1st September 25</span>
+                </div>
+                <div className="bg-white rounded-xl border border-orange-200 p-4 shadow-sm flex flex-col gap-1">
+                  <span className="text-xs font-semibold text-gray-500 uppercase">Date of Training</span>
+                  <span className="text-sm font-medium text-gray-900">{new Date().toLocaleDateString()}</span>
+                </div>
+                <div className="bg-white rounded-xl border border-orange-200 p-4 shadow-sm flex flex-col gap-1">
+                  <span className="text-xs font-semibold text-gray-500 uppercase">Project</span>
+                  <span className="text-sm font-medium text-gray-900">Agile Const. Sector 5</span>
+                </div>
+                <div className="bg-white rounded-xl border border-orange-200 p-4 shadow-sm flex flex-col gap-1">
+                  <span className="text-xs font-semibold text-gray-500 uppercase">Contractor Name</span>
+                  <span className="text-sm font-medium text-gray-900">Default Contractor Ltd.</span>
+                </div>
+                <div className="bg-white rounded-xl border border-orange-200 p-4 shadow-sm flex flex-col gap-1 md:col-span-2">
+                  <span className="text-xs font-semibold text-gray-500 uppercase">Topic Discussed</span>
+                  <input 
+                    type="text" 
+                    value={tbtTopic} 
+                    onChange={(e) => setTbtTopic(e.target.value)}
+                    className="text-sm font-medium text-gray-900 border-b border-dashed border-orange-300 focus:outline-none focus:border-orange-500 bg-transparent p-1"
+                  />
+                </div>
+              </div>
+
+              {/* Attendees Table */}
+              <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead className="bg-orange-50 text-orange-900 font-semibold border-b border-gray-200">
+                      <tr>
+                        <th className="px-4 py-3 border-r border-gray-200 w-16 text-center">S.No</th>
+                        <th className="px-4 py-3 border-r border-gray-200">Employee Name</th>
+                        <th className="px-4 py-3">Designation</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200 text-gray-700">
+                      {attendees.map((attendee) => (
+                        <tr key={attendee.id} className="hover:bg-gray-50 group">
+                          <td className="px-4 py-3 border-r border-gray-200 text-center font-medium">{attendee.id}</td>
+                          <td className="px-4 py-3 border-r border-gray-200 p-0">
+                            <input 
+                              type="text" 
+                              value={attendee.name} 
+                              onChange={(e) => handleAttendeeChange(attendee.id, "name", e.target.value)}
+                              className="w-full h-full min-h-[44px] px-4 bg-transparent focus:outline-none focus:ring-1 focus:ring-orange-500"
+                              placeholder="Enter name"
+                            />
+                          </td>
+                          <td className="px-4 py-3 p-0">
+                            <input 
+                              type="text" 
+                              value={attendee.designation} 
+                              onChange={(e) => handleAttendeeChange(attendee.id, "designation", e.target.value)}
+                              className="w-full h-full min-h-[44px] px-4 bg-transparent focus:outline-none focus:ring-1 focus:ring-orange-500"
+                              placeholder="Enter designation"
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="p-4 border-t border-gray-200 bg-gray-50 flex justify-center">
+                  <button 
+                    onClick={handleAddAttendee}
+                    className="flex items-center gap-2 px-4 py-2 rounded-full border border-dashed border-orange-400 text-orange-600 font-medium hover:bg-orange-100 hover:border-orange-500 transition-all"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Add Person
+                  </button>
+                </div>
+              </div>
+
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-4 border-t border-gray-100 bg-white flex justify-end gap-3">
+              <button 
+                onClick={() => setIsTbtModalOpen(false)}
+                className="px-5 py-2.5 rounded-xl border border-gray-200 text-gray-700 font-semibold hover:bg-gray-50 transition-colors"
+              >
+                Cancel
+              </button>
+              <button 
+                onClick={() => setIsTbtModalOpen(false)}
+                className="px-5 py-2.5 rounded-xl bg-orange-600 text-white font-semibold shadow-sm hover:bg-orange-700 transition-colors flex items-center gap-2"
+              >
+                <Save className="h-4 w-4" />
+                Save Attendance
+              </button>
+            </div>
+            
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}

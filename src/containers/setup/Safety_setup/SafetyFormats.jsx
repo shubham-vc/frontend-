@@ -161,7 +161,11 @@ function SafetyFormats() {
             const res = await listSafetyTemplates({ org_id: orgId });
             const data = res?.data ?? res;
             const list = Array.isArray(data) ? data : data?.results ?? [];
-            setTemplates(list);
+            const filteredList = list.filter((t) => {
+                const catName = String(t.category_name ?? t.category?.name ?? "").toLowerCase();
+                return catName !== "permit to work" && !catName.includes("permit");
+            });
+            setTemplates(filteredList);
         } catch (err) {
             const msg = err?.response?.data?.detail || err?.message || "Failed to load templates.";
             setError(msg);
@@ -271,13 +275,6 @@ function SafetyFormats() {
                         Filter
                     </button>
                     <div className="flex-1" />
-                    <button
-                        onClick={handleCreate}
-                        className="flex items-center gap-2 rounded-lg bg-primary px-5 py-2 text-sm font-medium text-primary-foreground shadow-md hover:shadow-lg hover:brightness-105 active:scale-[0.98] transition-all"
-                    >
-                        <Plus className="h-4 w-4" />
-                        Create
-                    </button>
                 </div>
 
                 <div className="w-full overflow-x-auto">

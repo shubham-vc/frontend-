@@ -55,11 +55,11 @@ function QuestionCard({ question, index, onUpdate, onDuplicate, onDelete }) {
                 <div className="flex flex-col gap-3 md:flex-row md:items-start">
                     <div className="flex-1">
                         <textarea
-                            value={question.text}
+                            value={question.text || question.point || ""}
                             onChange={(e) => updateField("text", e.target.value)}
                             placeholder="Enter your question here..."
                             rows={2}
-                            className="w-full resize-none border-0 bg-transparent text-base font-medium leading-relaxed focus:border-orange-500 focus:outline-none"
+                            className="w-full resize-none rounded-xl border border-gray-200 bg-gray-50/50 p-3 text-base font-medium leading-relaxed focus:border-orange-500 focus:bg-white focus:outline-none transition shadow-sm"
                         />
                     </div>
 

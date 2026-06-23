@@ -380,6 +380,31 @@ function Header() {
   // ✅ Only Users (not admin/manager/superadmin)
   const showSafetyForUserOnly = !isManager && !isAdmin && !isSuperAdmin;
 
+  // Check if current user is checker
+  const getIsChecker = () => {
+    try {
+      const safetyRole = localStorage.getItem("SAFETY_INSPECTION_ROLE") || "";
+      const flowRole = localStorage.getItem("FLOW_ROLE") || "";
+      const role = localStorage.getItem("ROLE") || "";
+      let udRole = "";
+      let udUsername = "";
+      const ud = localStorage.getItem("USER_DATA");
+      if (ud && ud !== "undefined") {
+        const data = JSON.parse(ud);
+        udRole = data?.role || data?.roles?.[0] || "";
+        udUsername = data?.username || data?.name || "";
+      }
+      const rolesToCheck = [safetyRole, flowRole, role, udRole, udUsername, ...allRoles];
+      return rolesToCheck.some(r => {
+        const str = String(r || "").toLowerCase();
+        return str.includes("checker") || str.includes("cheaker");
+      });
+    } catch (e) {
+      return false;
+    }
+  };
+  const isCheckerUser = getIsChecker();
+
 
   // ---- theme colors
   const bgColor = theme === "dark" ? "#191922" : BG_OFFWHITE;
@@ -574,6 +599,18 @@ function Header() {
               title="Safety Session"
             >
               Safety
+            </NavLink>
+          )}
+
+          {/* 🔹 Work Permit (ONLY USERS) */}
+          {showSafetyForUserOnly && !isCheckerUser && (
+            <NavLink
+              to="/safety/permit-to-work"
+              className="font-medium flex items-center gap-1"
+              style={{ color: textColor, textDecoration: "none" }}
+              title="Work Permit"
+            >
+              Work Permit
             </NavLink>
           )}
   

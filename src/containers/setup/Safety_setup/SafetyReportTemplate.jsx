@@ -101,7 +101,16 @@ function SafetyReportTemplate({
   initialTemplateData = null,
   previewOnly = false,
   deferCreate = false,
-  onReportDraftChange
+  onReportDraftChange,
+  categories = [],
+  leftLogoFile: propLeftLogoFile,
+  leftLogoPreview: propLeftLogoPreview,
+  rightLogoFile: propRightLogoFile,
+  rightLogoPreview: propRightLogoPreview,
+  setLeftLogoFile: propSetLeftLogoFile,
+  setLeftLogoPreview: propSetLeftLogoPreview,
+  setRightLogoFile: propSetRightLogoFile,
+  setRightLogoPreview: propSetRightLogoPreview,
 }) {
   const [createLoading, setCreateLoading] = useState(false);
 
@@ -119,10 +128,20 @@ function SafetyReportTemplate({
   );
 
   const [isEditMode, setIsEditMode] = useState(false);
-  const [leftLogoFile, setLeftLogoFile] = useState(null);
-  const [leftLogoPreview, setLeftLogoPreview] = useState(null);
-  const [rightLogoFile, setRightLogoFile] = useState(null);
-  const [rightLogoPreview, setRightLogoPreview] = useState(null);
+  const [localLeftLogoFile, setLocalLeftLogoFile] = useState(null);
+  const [localLeftLogoPreview, setLocalLeftLogoPreview] = useState(null);
+  const [localRightLogoFile, setLocalRightLogoFile] = useState(null);
+  const [localRightLogoPreview, setLocalRightLogoPreview] = useState(null);
+
+  const leftLogoFile = propLeftLogoFile !== undefined ? propLeftLogoFile : localLeftLogoFile;
+  const leftLogoPreview = propLeftLogoPreview !== undefined ? propLeftLogoPreview : localLeftLogoPreview;
+  const rightLogoFile = propRightLogoFile !== undefined ? propRightLogoFile : localRightLogoFile;
+  const rightLogoPreview = propRightLogoPreview !== undefined ? propRightLogoPreview : localRightLogoPreview;
+
+  const setLeftLogoFile = propSetLeftLogoFile || setLocalLeftLogoFile;
+  const setLeftLogoPreview = propSetLeftLogoPreview || setLocalLeftLogoPreview;
+  const setRightLogoFile = propSetRightLogoFile || setLocalRightLogoFile;
+  const setRightLogoPreview = propSetRightLogoPreview || setLocalRightLogoPreview;
 
   const logoInputRef = useRef(null);
   const rightLogoInputRef = useRef(null);
@@ -184,25 +203,6 @@ function SafetyReportTemplate({
   const [verifiedBy, setVerifiedBy] = useState("");
 
 
-  // useEffect(() => {
-  //   if (!onReportDraftChange) return;
-
-  //   onReportDraftChange({
-  //     title: title || reportTitleProp || "",
-  //     meta,
-  //     leftLogoFile,
-  //     rightLogoFile,
-  //   });
-  // }, [
-  //   title,
-  //   reportTitleProp,
-  //   meta,
-  //   leftLogoFile,
-  //   rightLogoFile,
-  //   onReportDraftChange,
-  // ]);
-
-
   useEffect(() => {
     if (!onReportDraftChange) return;
 
@@ -210,12 +210,14 @@ function SafetyReportTemplate({
       title: title || reportTitleProp || "",
       leftLogoFile,
       rightLogoFile,
+      checklistRows,
     });
   }, [
     title,
     reportTitleProp,
     leftLogoFile,
     rightLogoFile,
+    checklistRows,
     onReportDraftChange,
   ]);
 
@@ -510,6 +512,371 @@ function SafetyReportTemplate({
       ? checklistRows
       : [{ point: "", yes: "", no: "", na: "", image: "", remark: "" }];
   const emptyChar = "—";
+
+  const isPermitToWork =
+    String(title || reportTitleProp || "").toLowerCase().includes("permit") ||
+    String(title || reportTitleProp || "").toLowerCase().includes("ptw") ||
+    (Array.isArray(categories) && categories.find(c => String(c.id) === String(selectedCategoryId))?.name?.toLowerCase() === "permit to work");
+
+  const getHeaderVal = (labelPart) => {
+    for (const row of dynamicHeaderRows) {
+      for (const field of row) {
+        if (String(field.label).toLowerCase().includes(labelPart.toLowerCase())) {
+          return field.previewValue;
+        }
+      }
+    }
+    return "";
+  };
+
+  if (isPermitToWork) {
+    return (
+      <div className={`${previewOnly ? "bg-transparent p-0" : "min-h-screen bg-[#f5f5f7] flex items-center justify-center p-4"}`}>
+        <div className="w-full max-w-[1100px] bg-white rounded-lg shadow-lg border border-gray-200 p-8 text-black">
+          {/* Edit / Action buttons */}
+          <div className="flex justify-end -mt-2 -mr-2 mb-4">
+            {!previewOnly && (
+              !isEditMode ? (
+                <button
+                  type="button"
+                  onClick={() => setIsEditMode(true)}
+                  className="inline-flex items-center gap-2 rounded-lg border border-orange-200 bg-white px-3 py-1.5 text-sm font-medium text-orange-600 shadow-sm hover:bg-orange-50"
+                >
+                  <Pencil className="h-4 w-4" />
+                  Edit
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsEditMode(false)}
+                  className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50"
+                >
+                  <X className="h-4 w-4" />
+                  Done
+                </button>
+              )
+            )}
+            {!previewOnly && !deferCreate && (
+              <button
+                type="button"
+                onClick={handleCreateTemplate}
+                disabled={createLoading || !orgId || !projectId || !selectedCategoryId}
+                className="ml-3 inline-flex items-center gap-2 rounded-lg border border-orange-500 bg-orange-500 px-3 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-orange-600 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {createLoading ? "Creating..." : "Create template"}
+              </button>
+            )}
+          </div>
+
+          {/* Redesigned Tabular Permit Preview Layout */}
+          <div className="border-2 border-black p-0 text-black">
+            <table className="w-full text-[11px] border-collapse border-b border-black" style={{ tableLayout: 'fixed' }}>
+              <tbody>
+                <tr>
+                  <td className="border-r border-black p-0 text-center align-middle bg-white w-1/2">
+                    <input
+                      ref={logoInputRef}
+                      id="permit-logo-upload"
+                      type="file"
+                      accept="image/png,image/jpeg,image/jpg"
+                      onChange={handleLeftLogoChange}
+                      className="hidden"
+                    />
+                    {isEditMode ? (
+                      <label htmlFor="permit-logo-upload" className="flex flex-col items-center justify-center min-h-[80px] w-full cursor-pointer bg-orange-50/50 hover:bg-orange-100/80 transition p-2">
+                        {leftLogoPreview ? (
+                          <img src={leftLogoPreview} alt="Logo" className="max-h-[60px] object-contain" />
+                        ) : (
+                          <>
+                            <div className="flex items-center justify-center gap-1.5">
+                              <div className="h-6 w-6 rounded-full border-4 border-orange-400 border-t-transparent" />
+                              <span className="text-lg font-black tracking-widest text-gray-800">ARKADE</span>
+                            </div>
+                            <span className="text-[9px] text-orange-600 mt-1">Click to upload logo</span>
+                          </>
+                        )}
+                      </label>
+                    ) : (
+                      <div className="flex flex-col items-center justify-center min-h-[80px] p-2">
+                        {leftLogoPreview ? (
+                          <img src={leftLogoPreview} alt="Logo" className="max-h-[60px] object-contain" />
+                        ) : (
+                          <div className="flex items-center justify-center gap-1.5">
+                            <div className="h-6 w-6 rounded-full border-4 border-orange-400 border-t-transparent" />
+                            <span className="text-lg font-black tracking-widest text-gray-800">ARKADE</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </td>
+                  <td className="p-0 text-center align-middle bg-white w-1/2">
+                    <input
+                      ref={rightLogoInputRef}
+                      id="permit-right-logo-upload"
+                      type="file"
+                      accept="image/png,image/jpeg,image/jpg"
+                      onChange={handleRightLogoChange}
+                      className="hidden"
+                    />
+                    {isEditMode ? (
+                      <label htmlFor="permit-right-logo-upload" className="flex flex-col items-center justify-center min-h-[80px] w-full cursor-pointer bg-orange-50/50 hover:bg-orange-100/80 transition p-2">
+                        {rightLogoPreview ? (
+                          <img src={rightLogoPreview} alt="Right Logo" className="max-h-[60px] object-contain" />
+                        ) : (
+                          <>
+                            <div className="flex flex-col items-center justify-center">
+                              <ShieldCheck className="h-8 w-8 text-orange-500 mb-0.5" />
+                              <span className="text-[9px] font-black tracking-widest text-gray-800">SAFETY FIRST</span>
+                            </div>
+                            <span className="text-[9px] text-orange-600 mt-1">Click to upload logo</span>
+                          </>
+                        )}
+                      </label>
+                    ) : (
+                      <div className="flex flex-col items-center justify-center min-h-[80px] p-2">
+                        {rightLogoPreview ? (
+                          <img src={rightLogoPreview} alt="Right Logo" className="max-h-[60px] object-contain" />
+                        ) : (
+                          <div className="flex flex-col items-center justify-center">
+                            <ShieldCheck className="h-8 w-8 text-orange-500 mb-0.5" />
+                            <span className="text-[9px] font-black tracking-widest text-gray-800">SAFETY FIRST</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            {/* Title Row */}
+            <div className="border-b border-black text-center font-bold py-1.5 bg-gray-50 uppercase text-[12px] tracking-wide">
+              {isEditMode ? (
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="w-full text-center font-bold text-[12px] bg-transparent border-none outline-none uppercase"
+                  placeholder="Permit Title"
+                />
+              ) : (
+                `Permit To Work - ${displayTitle.toUpperCase().replace(" (V1)", "").replace(" (v1)", "")}`
+              )}
+            </div>
+
+            {/* Details Section */}
+            <table className="w-full border-collapse border-b border-black text-[11px]" style={{ tableLayout: 'fixed' }}>
+              <tbody>
+                <tr>
+                  <td colSpan={8} className="border-r border-b border-black p-1.5 align-top w-2/3">
+                    <div className="font-bold">Permit Applicant:</div>
+                    <div className="text-gray-400 italic py-0.5">(Name & Company)</div>
+                    <div className="text-[9px] text-gray-500 italic">(Person Responsible For Performance of the Work (Name, & Company))</div>
+                  </td>
+                  <td colSpan={4} className="border-b border-black p-1.5 align-top w-1/3">
+                    <div className="font-bold">Location:</div>
+                    <div className="text-gray-400 italic py-0.5">Location details</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td colSpan={8} className="border-r border-b border-black p-1.5 align-top">
+                    <div className="font-bold">Name of Contractor:</div>
+                    <div className="text-gray-400 italic py-0.5">Contractor name</div>
+                  </td>
+                  <td colSpan={4} className="border-b border-black p-1.5 align-top">
+                    <div className="font-bold">No. of Workmen:</div>
+                    <div className="text-gray-400 italic py-0.5">Number</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td colSpan={12} className="p-1.5 align-top">
+                    <div className="font-bold">Type and Scope of work:</div>
+                    <div className="text-gray-400 italic py-0.5">Scope of work description</div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+
+            {/* Checkpoints Section Title */}
+            <div className="border-b border-black text-center font-bold py-1 bg-gray-50 uppercase text-[11px] tracking-wide">
+              {displayTitle.toUpperCase().replace(" (V1)", "").replace(" (v1)", "")} - Check Points
+            </div>
+            <div className="border-b border-black p-1 text-[9px] text-gray-600 leading-tight text-center bg-gray-50/50">
+              Any work on, below, or above ground level where there is risk of personal injury through falling and/or a potential risk to people below the work site being injured by falling objects.
+            </div>
+
+            {/* Checkpoints Table */}
+            <table className="w-full border-collapse border-b border-black text-[11px]" style={{ tableLayout: 'fixed' }}>
+              <thead>
+                <tr className="text-center font-bold bg-gray-100">
+                  <td className="border-r border-b border-black p-1 w-[8%]">Sr. No</td>
+                  <td className="border-r border-b border-black p-1 text-left w-[62%]">Measure</td>
+                  <td className="border-b border-black p-1 w-[30%]">Remarks</td>
+                </tr>
+              </thead>
+              <tbody>
+                {displayRows.map((row, ri) => (
+                  <tr key={ri} className="align-top">
+                    <td className="border-r border-b border-black p-1.5 text-center font-semibold">{ri + 1}</td>
+                    <td className="border-r border-b border-black p-1.5 text-left leading-normal">
+                      {isEditMode ? (
+                        <input
+                          value={row.point}
+                          onChange={(e) => setChecklistRow(ri, "point", e.target.value)}
+                          className="w-full border-0 bg-transparent p-0 text-sm outline-none focus:ring-0"
+                          placeholder="Checklist point"
+                        />
+                      ) : (
+                        row.point || emptyChar
+                      )}
+                    </td>
+                    <td className="border-b border-black p-1.5 text-center whitespace-nowrap align-middle">
+                      <span className="inline-flex items-center gap-1 mr-3 text-gray-500">
+                        YES 
+                        <span className="inline-flex items-center justify-center w-3.5 h-3.5 border border-black bg-white" />
+                      </span>
+                      <span className="inline-flex items-center gap-1 mr-3 text-gray-500">
+                        NO 
+                        <span className="inline-flex items-center justify-center w-3.5 h-3.5 border border-black bg-white" />
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-gray-500">
+                        N/A 
+                        <span className="inline-flex items-center justify-center w-3.5 h-3.5 border border-black bg-white" />
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {isEditMode && (
+              <div className="p-2 border-b border-black">
+                <button
+                  type="button"
+                  onClick={addChecklistRow}
+                  className="text-xs font-semibold text-orange-600 hover:text-orange-700"
+                >
+                  + Add Question Row
+                </button>
+              </div>
+            )}
+
+            {/* Additional Safety Precaution / Remarks */}
+            <div className="border-b border-black p-2 text-[11px]">
+              <div className="font-bold">Additional Safety Precaution / Remarks :-</div>
+              <div className="text-gray-400 italic min-h-[25px] pt-1">Remarks will be populated here</div>
+            </div>
+
+            {/* Signatures & Approvals Section */}
+            <table className="w-full border-collapse text-[10px]" style={{ tableLayout: 'fixed' }}>
+              <tbody>
+                {/* Performance of Work */}
+                <tr>
+                  <td className="border-r border-b border-black p-1.5 font-bold w-[20%] text-center align-middle bg-gray-50 leading-tight">
+                    Performance of Work
+                  </td>
+                  <td className="border-b border-black p-1.5 w-[80%]">
+                    <p className="mb-2 text-gray-400 leading-normal">
+                      I confirm that I have been given charge of the above mentioned work and I will take all necessary precaution to avoid danger to the workers engaged at the above site as well as property. I will abide by the recommendations of the safety engineer and implement them and will assign jobs to only trained personnel.
+                    </p>
+                    <div className="grid grid-cols-2 gap-2 mt-2 font-semibold">
+                      <div>
+                        Authorized Applicant of Contractor : <span className="text-gray-400 italic">Name</span>
+                      </div>
+                      <div>
+                        Mobile No: <span className="text-gray-400 italic">Mobile</span>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+
+                {/* Check of EHS Measure and Isolation Action */}
+                <tr>
+                  <td className="border-r border-b border-black p-1.5 font-bold text-center align-middle bg-gray-50 leading-tight">
+                    Check of EHS Measure and Isolation Action
+                  </td>
+                  <td className="border-b border-black p-1.5">
+                    <p className="mb-2 text-gray-400 leading-normal">
+                      Identified EHS measure / isolation actions : The precaution and safe condition mentioned in checkpoints have been verified & satisfactory and allowed to work.
+                    </p>
+                    <div className="text-gray-400 italic font-semibold">
+                      Contractor EHS Engineer / Manager: Name / Date / Signature
+                    </div>
+                  </td>
+                </tr>
+
+                {/* Work Authorization From Contractor */}
+                <tr>
+                  <td className="border-r border-b border-black p-1.5 font-bold text-center align-middle bg-gray-50 leading-tight">
+                    Work Authorization From Contractor
+                  </td>
+                  <td className="border-b border-black p-1.5">
+                    <div className="grid grid-cols-2 gap-2 font-semibold">
+                      <div>
+                        Authorized person ( Contractor ) (PM / Engineer / Task Incharge): <span className="text-gray-400 italic">Name</span>
+                      </div>
+                      <div>
+                        Mobile No: <span className="text-gray-400 italic">Mobile</span>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+
+                {/* Work Release Authority */}
+                <tr>
+                  <td className="border-r border-b border-black p-1.5 font-bold text-center align-middle bg-gray-50 leading-tight">
+                    Work Release Authority
+                  </td>
+                  <td className="border-b border-black p-1.5">
+                    <div className="font-semibold mb-1">Additional Safety Precaution / Remarks :-</div>
+                    <div className="border border-gray-200 p-1 min-h-[20px] mb-2 bg-gray-50 rounded text-gray-400 italic">Remarks</div>
+                    <p className="mb-2 text-gray-400 leading-normal">
+                      Verified : Checklist / isolation action and specific EHS measures:
+                    </p>
+                    <div className="text-gray-400 italic font-semibold">
+                      ADL Site Team Name / Date / Signature
+                    </div>
+                  </td>
+                </tr>
+
+                {/* Notification of Completion & Work completion handover */}
+                <tr>
+                  <td className="border-r border-b border-black p-1.5 font-bold text-center align-middle bg-gray-50 leading-tight">
+                    Notification of Completion
+                  </td>
+                  <td className="border-b border-black p-0">
+                    <div className="grid grid-cols-2 h-full min-h-[100px]">
+                      <div className="p-2 border-r border-black flex flex-col justify-between h-full">
+                        <div>
+                          <div className="font-semibold mb-1">Work completed as specified :</div>
+                          <div>
+                            Applicant of Contractor : <span className="text-gray-400 italic">Name</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="p-2 flex flex-col justify-between h-full">
+                        <div>
+                          <div className="font-semibold mb-1">Work completion handover :</div>
+                          <div>
+                            ADL Site Team : <span className="text-gray-400 italic">Name</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            {/* Note */}
+            <div className="p-1.5 text-[9px] bg-gray-50 text-gray-700 leading-tight">
+              <strong>Note:-</strong> - ADL safety engineer is authorized to visit and cross check safety measure at permit locations and in case of non-adherence, can STOP the work.
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`${previewOnly ? "bg-transparent p-0" : "min-h-screen bg-[#f5f5f7] flex items-center justify-center p-4"}`}>

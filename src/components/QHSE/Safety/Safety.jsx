@@ -104,6 +104,47 @@ const colorMap = {
 function Safety() {
     const navigate = useNavigate();
 
+    const getIsChecker = () => {
+        try {
+            const safetyRole = localStorage.getItem("SAFETY_INSPECTION_ROLE") || "";
+            const flowRole = localStorage.getItem("FLOW_ROLE") || "";
+            const role = localStorage.getItem("ROLE") || "";
+            let udRole = "";
+            let udUsername = "";
+            const ud = localStorage.getItem("USER_DATA");
+            if (ud && ud !== "undefined") {
+                const data = JSON.parse(ud);
+                udRole = data?.role || data?.roles?.[0] || "";
+                udUsername = data?.username || data?.name || "";
+            }
+            let userRoles = [];
+            try {
+                userRoles = JSON.parse(localStorage.getItem("ACCESSES") || "[]")
+                    .flatMap((acc) => (Array.isArray(acc.roles) ? acc.roles : []))
+                    .map((r) => (typeof r === "string" ? r : r?.role));
+            } catch {}
+            const allRoles = [
+                ...(role ? [role] : []),
+                ...(userRoles.length ? userRoles : []),
+            ];
+            const rolesToCheck = [safetyRole, flowRole, role, udRole, udUsername, ...allRoles];
+            return rolesToCheck.some(r => {
+                const str = String(r || "").toLowerCase();
+                return str.includes("checker") || str.includes("cheaker");
+            });
+        } catch (e) {
+            return false;
+        }
+    };
+
+    const isCheckerUser = getIsChecker();
+    const filteredCards = safetyCards.filter(card => {
+        if (isCheckerUser && card.path === "/safety/permit-to-work") {
+            return false;
+        }
+        return true;
+    });
+
     return (
         <div className="p-6">
             {/* Header */}
